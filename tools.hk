@@ -118,10 +118,10 @@
 --> kind     => cli
 --> editions => [server]
 
-! ── Blue Environment (tylko edycja Blue) ─────────────────────────────────────
+! ── Blue Environment (edycje Blue i Phones) ─────────────────────────────────────
 -> blue-environment
 --> repo     => HackerOS-Linux-System/Blue-Environment
 --> asset    => blue-environment
 --> version  => manifest:Blue Environment
 --> kind     => session
---> editions => [blue]
+--> editions => [blue, phones]
