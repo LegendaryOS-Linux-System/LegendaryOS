@@ -1,7 +1,8 @@
 name: Build LegendaryOS
 
 # Ręcznie (Actions -> Build LegendaryOS -> Run workflow) wybierasz:
-#   * edycję:   plasma | xfce | gnome | cosmic | blue | server | all (wszystkie po kolei),
+#   * edycję:   plasma | xfce | gnome | cosmic | blue | server | phones | all (wszystkie po kolei),
+#     (phones = aarch64, tylko OCI; budowa na x86_64 przez qemu-user-static + binfmt),
 #   * format:   iso | oci | both,
 #   * legendaryos-builder: gotowa binarka z wydania (wersja z Bit.hk buildera) albo budowa ze źródeł,
 #   * lepm i lpm (wymagane przez builder): gotowe binarki z wydań albo budowa ze źródeł.
@@ -24,6 +25,7 @@ on:
           - cosmic
           - blue
           - server
+          - phones
           - all
         default: plasma
       format:
@@ -200,6 +202,19 @@ jobs:
             fi
           done
           echo "LPM_BIN=/usr/local/bin/lpm" >> "$GITHUB_ENV"
+
+      # ── edycja phones (aarch64) na hoście x86_64: hooki w chroocie uruchamiają binarki aarch64 ──
+      - name: qemu-user-static + binfmt (aarch64)
+        if: ${{ env.LO_EDITION == 'phones' || env.LO_EDITION == 'all' }}
+        run: |
+          set -euo pipefail
+          dnf -y install --setopt=install_weak_deps=False qemu-user-static
+          mountpoint -q /proc/sys/fs/binfmt_misc || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            # flaga F: interpreter ładowany przy rejestracji, więc działa też wewnątrz chroota
+            echo ':qemu-aarch64:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\xb7\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-aarch64-static:CF' > /proc/sys/fs/binfmt_misc/register
+          fi
+          ls /proc/sys/fs/binfmt_misc/
 
       - name: zenitd (gotowa binarka)
         if: ${{ env.ZENITD_BIN_URL != '' }}
