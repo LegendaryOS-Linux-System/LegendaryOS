@@ -1,7 +1,8 @@
 [distro]
 -> name    => LegendaryOS
 -> id      => legendaryos
--> version => 0.2.0
+-> version => 0.3.0
+! Domyślna architektura; edycja może ją nadpisać w edition.hk (phones => aarch64, builder >= 0.4.0)
 -> arch    => x86_64
 -> channel => rolling
 
@@ -30,7 +31,7 @@
 
 [editions]
 ! Edycje (editions/<id>/edition.hk). `legendaryos-builder build . --edition all` buduje wszystkie po kolei.
--> list    => [plasma, xfce, gnome, cosmic, blue, server]
+-> list    => [plasma, xfce, gnome, cosmic, blue, server, phones]
 -> default => plasma
 
 [boot]
