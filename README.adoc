@@ -1,6 +1,6 @@
 # LegendaryOS — źródła dystrybucji
 `config.hk` (główna konfiguracja) · `repos.hk` (repozytoria rpm-md) · `compat.hk` (polityka: atrapy systemd, wykluczenia, hooki) · `user.hk` (organizacja/token jako `env:`) · `branding/` (banner.png, logo.png, logo-bg.png, logo-bg.jpg, notext-bg.png — grafika zastępcza do podmiany) ·
-`files/` (nakładka po instalacji pakietów, ścieżki w stylu Fedory: `usr/…`, `etc/…`; builder zamienia układ później) · `package-list/*.list` · `scripts/` (hooki, kolejność alfabetyczna).
-Budowa: `legendaryos-builder validate . && legendaryos-builder build . --target both` (patrz LegendaryOS-Builder/README.md).
+`files/` (nakładka po instalacji pakietów, ścieżki w stylu Fedory: `usr/…`, `etc/…`; builder zamienia układ później) · `package-list/*.list` · `scripts/` (hooki, kolejność alfabetyczna) · `editions/<id>/` (plasma, xfce, gnome, cosmic, blue, server, **phones**) · `docs/` (PLAN.md, PHONES.md).
+Budowa: `legendaryos-builder validate . && legendaryos-builder build . --target both` (patrz LegendaryOS-Builder/README.md); jedna edycja: `--edition blue`, telefon: `--edition phones` (aarch64, tylko OCI; builder ≥ 0.4.0, wymaga qemu-user-static przy budowie na x86_64).
 
 Pakiety: **bez dnf** — rootfs składa `lepm` (../lepm), w systemie działa `lpm` (../lpm); oba na bibliotece `lrpm` (satsolv).
