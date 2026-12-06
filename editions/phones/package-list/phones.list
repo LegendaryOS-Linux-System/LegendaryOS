@@ -1,0 +1,9 @@
+sddm
+seatd
+labwc
+wlr-randr
+qt6-qtwayland
+xdg-desktop-portal-gtk
+libayatana-appindicator-gtk3
+ModemManager
+iio-sensor-proxy
