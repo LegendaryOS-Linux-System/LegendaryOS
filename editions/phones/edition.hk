@@ -1,0 +1,18 @@
+[edition]
+-> id              => phones
+-> name            => LegendaryOS Phones
+-> summary         => Blue Environment na telefony (aarch64); obraz urządzenia powstaje w osobnym kroku, zob. docs/PHONES.md
+-> desktop         => blue-environment
+-> display_manager => sddm
+-> session         => blue-environment.desktop
+-> installer       => none
+-> graphical       => true
+-> default_target  => graphical
+-> iso_label       => LOS_PHONES
+-> arch            => aarch64
+-> formats         => [oci]
+-> lists           => [graphical]
+-> kernel_args     => quiet
+
+[tools]
+-> exclude => []
