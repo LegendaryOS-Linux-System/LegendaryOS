@@ -1,3 +1,4 @@
 linux-firmware
-alsa-firmware
+# `alsa-firmware` usunięty: w Fedorze 45 lepm nie rozwiązuje go (wymaga alsa-tools-firmware, którego solver nie może zainstalować);
+# firmware współczesnych kart dźwiękowych dostarcza linux-firmware.
 bluez
