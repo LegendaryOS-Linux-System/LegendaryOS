@@ -10,7 +10,7 @@ name: Build LegendaryOS
 #
 # Binarki kompilatora H# i menedżera bit (potrzebne tylko przy budowie ze źródeł) są pobierane z adresów
 # w sekcji `env` — bez sprawdzania ich istnienia ani formatu.
-# Budowa jest wykonywana w kontenerze fedora:43 (--privileged) — tak wymaga tego builder (chroot, mount, podman).
+# Budowa jest wykonywana w kontenerze fedora:45 (--privileged) — tak wymaga tego builder (chroot, mount, podman).
 
 on:
   workflow_dispatch:
@@ -115,7 +115,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 360
     container:
-      image: fedora:43
+      image: fedora:45
       options: --privileged
     steps:
       - name: "Zależności systemowe (host budowy, Fedora)"
