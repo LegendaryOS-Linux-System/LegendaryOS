@@ -126,7 +126,8 @@ jobs:
             squashfs-tools xorriso mtools dosfstools e2fsprogs util-linux \
             grub2-tools-extra grub2-tools-minimal grub2-pc-modules grub2-efi-x64-modules \
             podman dracut \
-            gcc-c++ make cmake pkgconf-pkg-config libsolv-devel zlib-devel libzstd-devel xz-devel bzip2-devel expat-devel
+            gcc-c++ make cmake pkgconf-pkg-config libsolv-devel zlib-devel libzstd-devel xz-devel bzip2-devel expat-devel \
+            sqlite-devel
           df -h /
 
       - uses: actions/checkout@v4
@@ -151,6 +152,12 @@ jobs:
 
       # ── legendaryos-builder ───────────────────────────────────────────────────────────
       - name: legendaryos-builder (${{ env.BUILDER_SOURCE }})
+        env:
+          # runtime H# odwołuje się do sqlite3_*; na Fedorze libsqlite3.so.0 jest na linii linkera tylko pośrednio
+          # (zależność innej biblioteki), więc ld.bfd kończy `DSO missing from command line`. Jawne -lsqlite3 to naprawia
+          # (kompilator H# czyta HSHARP_LDFLAGS i LDFLAGS; wymaga sqlite-devel z kroku zależności).
+          HSHARP_LDFLAGS: "-lsqlite3"
+          LDFLAGS: "-lsqlite3"
         run: |
           set -euo pipefail
           BUILDER_REPO="https://github.com/${ORG}/LegendaryOS-Builder"
@@ -184,21 +191,37 @@ jobs:
 
       # ── lepm (pakiety rootfs) i lpm (do obrazu) ────────────────────────────────────────
       - name: lepm i lpm (${{ env.TOOLS_SOURCE }})
+        env:
+          # patrz komentarz przy kroku legendaryos-builder: jawne -lsqlite3 dla linkera ld.bfd na Fedorze
+          HSHARP_LDFLAGS: "-lsqlite3"
+          LDFLAGS: "-lsqlite3"
         run: |
           set -euo pipefail
+
+          fetch_release() {   # $1 = lepm|lpm — gotowa binarka z najnowszego wydania
+            curl -fsSL --retry 3 -o "/usr/local/bin/$1" \
+              "https://github.com/${ORG}/$1/releases/latest/download/$1" || return 1
+            chmod 0755 "/usr/local/bin/$1"
+          }
+
+          build_source() {    # $1 = lepm|lpm — budowa ze źródeł (każdy krok sprawdzany jawnie, bo wywołanie jest w `if`)
+            SRC="${RUNNER_TEMP:-/tmp}/$1-src"
+            rm -rf "$SRC"
+            git clone --depth 1 "https://github.com/${ORG}/$1.git" "$SRC" || return 1
+            ( cd "$SRC" && bit install && bit build --release ) || return 1
+            BIN="$SRC/cache/build/release/$1"
+            [ -f "$BIN" ] || BIN="$(find "$SRC/cache/build/release" -maxdepth 2 -type f -perm -u+x ! -name '*.so' ! -name '*.a' ! -name '*.o' | head -n 1)"
+            [ -n "$BIN" ] && [ -f "$BIN" ] || return 1
+            install -m 0755 "$BIN" "/usr/local/bin/$1"
+          }
+
           for T in lepm lpm; do
             if [ "$TOOLS_SOURCE" = "release" ]; then
-              curl -fsSL --retry 3 -o "/usr/local/bin/$T" \
-                "https://github.com/${ORG}/${T}/releases/latest/download/${T}"
-              chmod 0755 "/usr/local/bin/$T"
-            else
-              SRC="${RUNNER_TEMP:-/tmp}/${T}-src"
-              rm -rf "$SRC"
-              git clone --depth 1 "https://github.com/${ORG}/${T}.git" "$SRC"
-              ( cd "$SRC" && bit install && bit build --release )
-              BIN="$SRC/cache/build/release/$T"
-              [ -f "$BIN" ] || BIN="$(find "$SRC/cache/build/release" -maxdepth 2 -type f -perm -u+x ! -name '*.so' ! -name '*.a' ! -name '*.o' | head -n 1)"
-              install -m 0755 "$BIN" "/usr/local/bin/$T"
+              fetch_release "$T"
+            elif ! build_source "$T"; then
+              # nie zatrzymujemy całej budowy obrazu, jeśli istnieje gotowa binarka z wydania
+              echo "::warning::budowa $T ze źródeł nie powiodła się — używam gotowej binarki z najnowszego wydania"
+              fetch_release "$T" || { echo "::error::$T: ani budowa ze źródeł, ani wydanie nie są dostępne"; exit 1; }
             fi
           done
           echo "LPM_BIN=/usr/local/bin/lpm" >> "$GITHUB_ENV"
