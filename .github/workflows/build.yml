@@ -128,6 +128,11 @@ jobs:
             podman dracut \
             gcc-c++ make cmake pkgconf-pkg-config libsolv-devel zlib-devel libzstd-devel xz-devel bzip2-devel expat-devel \
             sqlite-devel
+          # obraz fedora:45 ma już zstd 1.5.7, a libzstd-devel podnosi libzstd do 1.6.0 — samo `install` nie aktualizuje
+          # zainstalowanego zstd, więc `zstd -dc` (lepm: primary.xml.zst) kończył się
+          # "incorrect library version (expecting 1.5.7 ; actual 1.6.0)". Wyrównujemy wersje i od razu to sprawdzamy.
+          dnf -y upgrade zstd libzstd
+          printf 'test' | zstd -c | zstd -dc > /dev/null
           df -h /
 
       - uses: actions/checkout@v4
