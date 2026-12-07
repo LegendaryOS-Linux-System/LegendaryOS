@@ -14,7 +14,7 @@ xz
 zstd
 shadow-utils
 sudo
-passwd
+# `passwd` (pakiet) wycofano z Fedory (Change: LibuserDeprecation) — polecenie passwd dostarcza shadow-utils (wyżej).
 kernel
 kernel-modules
 kernel-modules-extra
