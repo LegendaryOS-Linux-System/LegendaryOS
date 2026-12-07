@@ -9,7 +9,7 @@
 [base]
 ! LegendaryOS bazuje na Fedorze (pakiety RPM). Bez dnf — ani przy budowie, ani w gotowym systemie.
 -> distro  => fedora
--> release => 43
+-> release => 45
 
 [packages]
 ! Przy budowie rootfs: lepm (../lepm) = rpm-md -> satsolv -> pobranie -> rozpakowanie. W systemie: lpm.
