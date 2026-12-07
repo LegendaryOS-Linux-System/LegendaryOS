@@ -1,6 +1,6 @@
 plasma-desktop
 plasma-workspace
-plasma-workspace-wayland
+# `plasma-workspace-wayland` nie istnieje w Fedorze 45 (Plasma 6.8 porzuciła sesję X11; sesja Wayland jest w plasma-workspace).
 kwin
 sddm
 sddm-kcm
