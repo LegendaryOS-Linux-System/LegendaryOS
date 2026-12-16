@@ -1,0 +1,40 @@
+ARG FEDORA_VERSION=45
+
+FROM quay.io/fedora/fedora:${FEDORA_VERSION} AS toolchain
+RUN dnf -y install git curl ca-certificates findutils tar xz which make gcc gcc-c++ clang \
+        rust cargo pkgconf-pkg-config openssl-devel \
+    && dnf clean all
+ARG ZZC_URL=
+ARG ZSI_URL=
+COPY scripts/ /src/scripts/
+# na arm64 pobranie binarek x86_64 nie ma sensu - toolchain jest wtedy pomijany
+RUN if [ "$(uname -m)" = "x86_64" ]; then /src/scripts/install-toolchain.sh; else echo "toolchain H#: pomijam ($(uname -m))"; fi
+
+FROM toolchain AS components
+ARG BRANCH=classic
+ARG ALLOW_COMPONENT_FAILURE=1
+ARG COMPONENTS_REV=0
+COPY components.conf /src/components.conf
+COPY branding/ /src/branding/
+RUN echo "components rev: ${COMPONENTS_REV}" \
+    && /src/scripts/ensure-lua55.sh /out \
+    && /src/scripts/build-components.sh for-phones "${BRANCH}" /out
+
+FROM quay.io/fedora/fedora:${FEDORA_VERSION}
+ARG BRANCH=classic
+ARG BUILD_ID=local
+LABEL org.opencontainers.image.title="LegendaryOS for-phones (${BRANCH})" \
+      io.legendaryos.edition="for-phones" \
+      io.legendaryos.branch="${BRANCH}"
+
+COPY packages/ /tmp/legendaryos/packages/
+COPY scripts/ /tmp/legendaryos/scripts/
+RUN /tmp/legendaryos/scripts/install-packages.sh for-phones "${BRANCH}"
+
+COPY --from=components /out/ /
+COPY rootfs/common/ /
+RUN BUILD_ID="${BUILD_ID}" /tmp/legendaryos/scripts/finalize.sh for-phones "${BRANCH}" \
+    && rm -rf /tmp/legendaryos
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/usr/lib/systemd/systemd"]
