@@ -170,7 +170,7 @@ jobs:
         if: needs.plan.outputs.push == 'true'
         env:
           REG_USER: ${{ vars.REGISTRY_USER || github.actor }}
-          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+          REG_TOKEN: ${{ secrets.LEGENDARYOS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           host="${IMAGE%%/*}"
           printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
@@ -209,7 +209,7 @@ jobs:
       - name: Zaloguj do rejestru i pobierz obraz
         env:
           REG_USER: ${{ vars.REGISTRY_USER || github.actor }}
-          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+          REG_TOKEN: ${{ secrets.LEGENDARYOS_TOKEN || secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           host="${IMAGE%%/*}"
