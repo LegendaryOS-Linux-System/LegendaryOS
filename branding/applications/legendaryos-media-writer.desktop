@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LegendaryOS Media Writer
+GenericName=Zapis obrazow na nosniki
+Comment=Zapisz obraz ISO na pendrive
+Exec=legendaryos-media-writer
+Icon=drive-removable-media
+Categories=System;Utility;
+StartupNotify=true
+Terminal=false
