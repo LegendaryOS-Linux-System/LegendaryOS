@@ -1,1 +1,47 @@
 # LegendaryOS
+
+Atomowy system oparty na Fedorze (bootc). Obrazy budują workflowy w `.github/workflows/`:
+
+| Workflow | Obraz | Zawartość |
+|---|---|---|
+| `build-desktop.yml` | `legendaryos-for-desktops:<galaz>` | KDE Plasma + **PxDE**, WezTerm + LegendaryOS Terminal, **LegendaryOS Files / Monitor / Editor / Installer / Media Writer / Builder**, `legendary`, **std-legendaryos** (Lua 5.5) |
+| `build-server.yml` | `legendaryos-for-servers:<galaz>` | bez GUI: std-legendaryos, `legendary`, LegendaryOS Builder, podman, cockpit |
+| `build-phone.yml` | `legendaryos-for-phones:<galaz>` (arm64) | Plasma Mobile + PxDE, std-legendaryos; opcjonalnie `system.img` + `vbmeta.img` (GSI) |
+
+Obrazy lądują w `ghcr.io/<właściciel-repo>/…` (dla organizacji: `ghcr.io/legendaryos-linux-system/…`). Tagi: `classic`, `classic-YYYYMMDD`, `classic-<sha>`.
+
+## Układ repo
+```
+Containerfile            bootc: for-desktops / for-servers (ARG EDITION, BRANCH, FEDORA_VERSION)
+Containerfile.phone      rootfs arm64 dla telefonów (nie bootc)
+components.conf          lista komponentów klonowanych z GitHuba podczas budowy
+packages/                listy RPM (linia z "?" = opcjonalna)
+scripts/                 toolchain H#, Lua 5.5, budowa komponentów, pakiety, finalizacja
+rootfs/                  pliki systemowe: usługa pierwszego startu, konfiguracja bootc
+branding/applications/   wpisy menu aplikacji LegendaryOS
+```
+
+## Co jest w obrazie desktop
+- **PxDE** instalowany przez własny skrypt PxDE (`install.sh`/`install.lua --system`); panel zamiast Dolphina i Konsole przypina LegendaryOS Files i Terminal.
+- **Brak** Dolphina, Konsole, Kate i Plasma System Monitor (wykluczone w `scripts/install-packages.sh`).
+- **Lua 5.5** (`/usr/bin/lua5.5`) + **std-legendaryos**: `/usr/share/lua/5.5/legendaryos`, rdzeń `/usr/lib/lua/5.5/legendaryos/core.so` → `require("legendaryos")`.
+- Domyślne aplikacje (`/etc/xdg/mimeapps.list`): foldery → LegendaryOS Files, tekst → LegendaryOS Editor (gdy dany komponent się zbudował).
+- `/usr/share/legendaryos/components.d/` – z jakiego commita zbudowano każdy komponent; `skipped-components` – co pominięto.
+
+## Komponenty niegotowe
+Komponent z pustym repozytorium (dziś: Files, Monitor, Editior) jest **pomijany z ostrzeżeniem**, a wpis w podsumowaniu joba to pokazuje. Gdy repozytorium ma kod, a budowa się wysypie – build się przerywa (ręcznie można to wyłączyć: `allow_component_failure`).
+Nowy komponent = jedna linia w `components.conf` (H# `Bit.hk`, Cargo, Make albo `install.sh`).
+
+## Pierwszy start
+`LegendaryOS Installer` zapisuje `/var/lib/legendaryos/firstboot.lua`; usługa `legendaryos-firstboot.service` (`/usr/libexec/legendaryos/firstboot.lua`) ustawia hostname, locale, klawiaturę, strefę czasu, konto (z haszem hasła), sudo, SSH i autologin SDDM, po czym kasuje plik z haszem. Dane są walidowane, a plik wczytywany w pustym środowisku Lua.
+
+## Konfiguracja repozytorium (GitHub)
+- **Settings → Actions → Workflow permissions**: *Read and write*. Pierwsze wypchnięcie tworzy pakiet w ghcr jako prywatny – ustaw go na **public**, żeby Installer mógł go pobrać.
+- Zmienne (opcjonalne): `LEGENDARYOS_REGISTRY` (inny rejestr, np. `ghcr.io/legendaryos`), `REGISTRY_USER` + sekret `REGISTRY_TOKEN` (PAT do cudzej przestrzeni nazw), `PHONE_RUNNER`, `ZZC_URL` / `ZSI_URL` (kompilator Z# potrzebny do zbudowania `legendary`; bez nich `legendary` jest pomijany).
+- Ręczne uruchomienie (*Run workflow*): wybór galęzi, wersji Fedory, `build_iso` (bootc-image-builder: ISO/qcow2/raw…), `build_gsi` (telefon).
+
+## Znane ograniczenia
+- **Galąź `blue-environment` dla desktopu** nie ma jeszcze listy pakietów (`packages/desktop-blue-environment.txt`) – build kończy się czytelnym błędem. Domyślnie budowana jest tylko `classic`.
+- **Telefon**: powstaje rootfs z Plasma Mobile (gdy jest w repo Fedory; inaczej Plasma Desktop). Warstwa startowa urządzenia (jądro, Halium/libhybris) nie jest częścią obrazu. Toolchain H# jest tylko x86_64, więc aplikacje H# (Files, Monitor) na arm64 są pomijane. Konto startowe `legendary` / `legendary` z wymuszoną zmianą hasła.
+- Nazwy pakietów KDE dla Fedory 45 nie były sprawdzane na żywym repo; brakujące pakiety wymagane zatrzymają build z nazwą, a opcjonalne (`?`) są pomijane.
+- `ID=legendaryos` w os-release (z `ID_LIKE=fedora`): jeśli bootc-image-builder nie rozpozna bazy, zostaw `ID=fedora` w `scripts/finalize.sh`.
