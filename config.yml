@@ -45,7 +45,7 @@ editions:
       name: legendary
       password: legendary
       groups: wheel
-      shell: /bin/bash
+      shell: /bin/zsh
 
 # ----------------------------------------------------------------------------- pakiety
 packages:
