@@ -1,0 +1,17 @@
+[Unit]
+Description=LegendaryOS - konfiguracja pierwszego startu (uzytkownik, hostname, jezyk, strefa czasowa)
+Documentation=https://github.com/LegendaryOS-Linux-System/LegendaryOS
+# Dziala tylko wtedy, gdy instalator zostawil plik z ustawieniami.
+ConditionPathExists=/var/lib/legendaryos/firstboot.lua
+After=local-fs.target systemd-tmpfiles-setup.service
+# Przed logowaniem: konto i autologin musza istniec, zanim wstanie ekran logowania.
+Before=systemd-user-sessions.service display-manager.service getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lua5.5 /usr/libexec/legendaryos/firstboot.lua
+RemainAfterExit=yes
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target
