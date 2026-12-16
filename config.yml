@@ -1,7 +1,7 @@
 system:
   name: LegendaryOS                 # NAME w os-release
   id: legendaryos                   # ID w os-release (ID_LIKE=fedora zostaje)
-  version: "0.1.0"                  # VERSION_ID
+  version: "2026.12"                  # VERSION_ID
   release: preview                  # nazwa wydania: preview | beta | stable | lts
   codename: Genesis                 # VERSION_CODENAME  (TODO: wpisz wlasna nazwe kodowa)
   numbering: semver                 # schemat numeracji: semver (MAJOR.MINOR.PATCH) | calver (YYYY.MM.PATCH)
@@ -11,12 +11,12 @@ system:
   default_branch: classic
 
 # Galezie obrazu: classic = KDE Plasma + PxDE
-branches: [classic, blue-environment]
+branches: [classic, blue, cosmic]
 
 # ----------------------------------------------------------------------------- edycje
 editions:
   for-desktops:
-    image: legendaryos-for-desktops
+    image: legendaryos-desktops
     package_lists: [common, "desktop-{branch}"]    # packages/<lista>.txt
     services:
       enable: [NetworkManager.service, firewalld.service, chronyd.service, sddm.service]
@@ -26,14 +26,14 @@ editions:
     require_paths: [/usr/share/plasma/look-and-feel/org.legendaryos.pxde]
     warn_paths: [/usr/share/sddm/themes/PxDE]
   for-servers:
-    image: legendaryos-for-servers
+    image: legendaryos-servers
     package_lists: [common, server]
     services:
       enable: [NetworkManager.service, firewalld.service, chronyd.service, sshd.service]
       try_enable: [cockpit.socket]
       default_target: multi-user.target
   for-phones:
-    image: legendaryos-for-phones
+    image: legendaryos-phones
     package_lists: ["phone-{branch}"]
     extra_exclude: [kernel, kernel-core, kernel-modules, kernel-modules-core, kernel-modules-extra]
     services:
@@ -213,11 +213,11 @@ components:
 
   - name: LegendaryOS-Builder
     title: LegendaryOS Builder
-    version: "0.2.0"
+    version: "0.0.1"
     release: preview
     numbering: semver
     url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Builder.git
-    ref: ""
+    ref: "https://github.com/LegendaryOS-Linux-System/LegendaryOS-Builder/releases/download/v0.0.1/legendaryos-builder"
     binary: legendaryos-builder
     editions: [for-desktops, for-servers]
     branches: "*"
