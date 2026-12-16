@@ -74,7 +74,7 @@ L.main(function(args)
 
   local bu = ed.bootstrap_user
   if bu and not lib.try_run({ "id", bu.name }, { quiet = true }) then
-    L.run({ "useradd", "-m", "-s", bu.shell or "/bin/bash", "-G", bu.groups or "wheel", bu.name })
+    L.run({ "useradd", "-m", "-s", bu.shell or "/bin/zsh", "-G", bu.groups or "wheel", bu.name })
     L.run({ "chpasswd" }, { input = bu.name .. ":" .. bu.password .. "\n" })      -- haslo przez stdin, nie przez argv
     L.run({ "chage", "-d", "0", bu.name })
     log("konto startowe: %s / %s (system zazada zmiany hasla przy pierwszym logowaniu)", bu.name, bu.password)
