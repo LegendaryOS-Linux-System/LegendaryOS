@@ -38,6 +38,11 @@ L.main(function(args)
   -- ------------------------------------------------------------------------- klonowanie
   local ref = comp.ref
   if ref == "" then ref = nil end
+  -- ref to galaz/tag/commit; adres (np. do pliku z wydania) nie nadaje sie do `git clone --branch`
+  if ref and ref:match("^%a[%w+.-]*://") then
+    warn("[%s] ref w config.yml wyglada na adres URL (%s) - ignoruje, klonuje domyslna galaz", NAME, ref)
+    ref = nil
+  end
   log("[%s] klonuje %s%s", NAME, comp.url, ref and (" @ " .. ref) or "")
   local by_hash = ref and ref:match("^%x+$") and #ref >= 7
   local clone = { "git", "clone", "--quiet" }
