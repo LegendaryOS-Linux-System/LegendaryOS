@@ -65,3 +65,14 @@ Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`
 - **Telefon**: powstaje rootfs z Plasma Mobile (gdy jest w repo Fedory; inaczej Plasma Desktop). Warstwa startowa urządzenia (jądro, Halium/libhybris) nie jest częścią obrazu. Toolchain H# jest tylko x86_64, więc aplikacje H# (Files, Monitor) na arm64 są pomijane. Konto startowe `legendary` / `legendary` z wymuszoną zmianą hasła.
 - Nazwy pakietów KDE dla Fedory 45 nie były sprawdzane na żywym repo; brakujące pakiety wymagane zatrzymają build z nazwą, a opcjonalne (`?`) są pomijane.
 - `ID=legendaryos` w os-release (z `ID_LIKE=fedora`): jeśli bootc-image-builder nie rozpozna bazy, zostaw `ID=fedora` w `config.yml` (`system.id`). `VERSION`/`VERSION_ID` w os-release zostają Fedory (bootc-image-builder dobiera po nich definicję dystrybucji); wersja LegendaryOS jest w `LEGENDARYOS_VERSION`, `LEGENDARYOS_RELEASE`, `LEGENDARYOS_CODENAME`.
+
+## Powłoka: zsh + Oh My Zsh (jak w HackerOS)
+
+Domyślną powłoką wszystkich kont (nowe konta, root, konto startowe telefonu, konto z instalatora) jest **zsh**.
+Konfiguracja jest identyczna jak w HackerOS: `~/.zshrc` i `~/.p10k.zsh` pochodzą z `rootfs/common/etc/skel/`,
+a Oh My Zsh, motyw powerlevel10k oraz wtyczki `git`, `zsh-autosuggestions` i `zsh-syntax-highlighting` są klonowane
+z GitHuba podczas budowy (`scripts/install-zsh.lua`) do `/etc/skel/.oh-my-zsh`.
+
+`bash` nie jest powłoką użytkownika (brak `~/.bash*` i `bash-completion`), ale pakiet zostaje w systemie jako `/bin/sh` —
+bez niego nie działają `rpm`, `dnf`, `systemd` ani `dracut`. Motyw p10k używa ikon Nerd Font (`POWERLEVEL9K_MODE=nerdfont-complete`),
+więc terminal powinien mieć ustawioną czcionkę Nerd Font (np. MesloLGS NF).
