@@ -2,23 +2,25 @@ ARG FEDORA_VERSION=45
 
 FROM quay.io/fedora/fedora:${FEDORA_VERSION} AS toolchain
 RUN dnf -y install git curl ca-certificates findutils tar xz which make gcc gcc-c++ clang \
-        rust cargo pkgconf-pkg-config openssl-devel \
+        rust cargo pkgconf-pkg-config openssl-devel lua \
     && dnf clean all
 ARG ZZC_URL=
 ARG ZSI_URL=
+COPY config.yml /src/config.yml
 COPY scripts/ /src/scripts/
+# Bootstrap: systemowa Lua uruchamia tylko ensure-lua55.lua (buduje Lua 5.5 + std-legendaryos); reszta skryptow jest w Lua 5.5
+RUN lua /src/scripts/ensure-lua55.lua --with-std /
 # na arm64 pobranie binarek x86_64 nie ma sensu - toolchain jest wtedy pomijany
-RUN if [ "$(uname -m)" = "x86_64" ]; then /src/scripts/install-toolchain.sh; else echo "toolchain H#: pomijam ($(uname -m))"; fi
+RUN if [ "$(uname -m)" = "x86_64" ]; then lua5.5 /src/scripts/install-toolchain.lua; else echo "toolchain H#: pomijam ($(uname -m))"; fi
 
 FROM toolchain AS components
 ARG BRANCH=classic
 ARG ALLOW_COMPONENT_FAILURE=1
 ARG COMPONENTS_REV=0
-COPY components.conf /src/components.conf
 COPY branding/ /src/branding/
 RUN echo "components rev: ${COMPONENTS_REV}" \
-    && /src/scripts/ensure-lua55.sh /out \
-    && /src/scripts/build-components.sh for-phones "${BRANCH}" /out
+    && lua5.5 /src/scripts/ensure-lua55.lua /out \
+    && lua5.5 /src/scripts/build-components.lua for-phones "${BRANCH}" /out
 
 FROM quay.io/fedora/fedora:${FEDORA_VERSION}
 ARG BRANCH=classic
@@ -29,11 +31,16 @@ LABEL org.opencontainers.image.title="LegendaryOS for-phones (${BRANCH})" \
 
 COPY packages/ /tmp/legendaryos/packages/
 COPY scripts/ /tmp/legendaryos/scripts/
-RUN /tmp/legendaryos/scripts/install-packages.sh for-phones "${BRANCH}"
+COPY config.yml /tmp/legendaryos/config.yml
+# interpreter Lua 5.5 + std-legendaryos z etapu components - potrzebne juz teraz, bo install-packages i finalize sa w Lua
+COPY --from=components /out/usr/bin/lua5.5 /usr/bin/lua5.5
+COPY --from=components /out/usr/share/lua/ /usr/share/lua/
+COPY --from=components /out/usr/lib/lua/ /usr/lib/lua/
+RUN lua5.5 /tmp/legendaryos/scripts/install-packages.lua for-phones "${BRANCH}"
 
 COPY --from=components /out/ /
 COPY rootfs/common/ /
-RUN BUILD_ID="${BUILD_ID}" /tmp/legendaryos/scripts/finalize.sh for-phones "${BRANCH}" \
+RUN BUILD_ID="${BUILD_ID}" lua5.5 /tmp/legendaryos/scripts/finalize.lua for-phones "${BRANCH}" \
     && rm -rf /tmp/legendaryos
 
 STOPSIGNAL SIGRTMIN+3
