@@ -1,206 +1,286 @@
-#!/usr/bin/env bash
-# Buduje/instaluje jeden komponent LegendaryOS do DESTDIR.
-#   build-component.sh <nazwa> <adres-git> <binarka|-> <DESTDIR>
-# Kody wyjscia: 0 = zainstalowano, 10 = repozytorium puste / nic do zbudowania (pominiete), inne = blad.
-set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(dirname "$HERE")"
-. "$HERE/lib.sh"
+#!/usr/bin/env lua5.5
+-- Buduje/instaluje jeden komponent LegendaryOS do DESTDIR. Parametry komponentu (adres, ref, binarka,
+-- wersja, domyslne aplikacje...) pochodza z config.yml.
+--
+--   build-component.lua <nazwa-komponentu> <DESTDIR>
+--
+-- Kody wyjscia: 0 = zainstalowano, 10 = repozytorium puste / nic do zbudowania (pominiete), inne = blad.
+-- Zmienne: WORKDIR (domyslnie /tmp/legendaryos-src), LEGENDARYOS_CONFIG.
+local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
+package.path = HERE .. "/?.lua;" .. package.path
+local lib = require("lib")
+local L, log, warn, die = lib.L, lib.log, lib.warn, lib.die
 
-NAME="${1:?nazwa}"; URL="${2:?adres}"; BIN="${3:?binarka}"; DEST="${4:?DESTDIR}"
-SRC="${WORKDIR:-/tmp/legendaryos-src}/$NAME"
-ARCH="$(uname -m)"
-EMPTY=10
+local EMPTY = 10
 
-rm -rf "$SRC"; mkdir -p "$(dirname "$SRC")" "$DEST"
-log "[$NAME] klonuje $URL"
-git clone --quiet --depth 1 "$URL" "$SRC" || die "[$NAME] nie mozna sklonowac $URL"
-COMMIT="$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-cd "$SRC"
+L.main(function(args)
+  local NAME, DEST = args[1], args[2]
+  if not NAME or not DEST then
+    die("uzycie: build-component.lua <nazwa> <DESTDIR>")
+  end
+  local cfg = lib.config()
+  local comp
+  for _, c in ipairs(cfg.components) do
+    if c.name == NAME then comp = c end
+  end
+  if not comp then die("[%s] brak komponentu w %s", NAME, cfg._path) end
+  if not comp.url or comp.url == "" then die("[%s] brak pola url w config.yml", NAME) end
 
-# --------------------------------------------------------------------------- pomocnicze
+  local BIN = (comp.binary and comp.binary ~= "") and comp.binary or nil
+  local ARCH = L.sys.uname().machine
+  local ROOT = lib.ROOT
+  local SRC = (L.env.get("WORKDIR") or "/tmp/legendaryos-src") .. "/" .. NAME
 
-# Uruchamia instalator z repozytorium (install.sh albo install.lua - w repozytoriach LegendaryOS
-# oba sa skryptami basha, wiec rozpoznajemy je po shebangu).
-run_repo_installer() {
-    local f s
-    for f in install.sh install.lua; do
-        [[ -f "$f" ]] || continue
-        s="$(head -c 64 "$f" | head -n1)"
-        if [[ "$s" == *lua* ]]; then
-            command -v lua5.5 >/dev/null || die "[$NAME] $f jest w Lua, a brak lua5.5"
-            DESTDIR="$DEST" lua5.5 "$f" "$@"
+  L.fs.rm_rf(SRC)
+  L.fs.mkdir_p(L.path.dirname(SRC))
+  L.fs.mkdir_p(DEST)
+
+  -- ------------------------------------------------------------------------- klonowanie
+  local ref = comp.ref
+  if ref == "" then ref = nil end
+  log("[%s] klonuje %s%s", NAME, comp.url, ref and (" @ " .. ref) or "")
+  local by_hash = ref and ref:match("^%x+$") and #ref >= 7
+  local clone = { "git", "clone", "--quiet" }
+  if not by_hash then
+    table.insert(clone, "--depth"); table.insert(clone, "1")
+    if ref then table.insert(clone, "--branch"); table.insert(clone, ref) end
+  end
+  table.insert(clone, comp.url); table.insert(clone, SRC)
+  if not lib.try_run(clone) then die("[%s] nie mozna sklonowac %s", NAME, comp.url) end
+  if by_hash and not lib.try_run({ "git", "-C", SRC, "checkout", "--quiet", ref }) then
+    die("[%s] nie ma commita %s", NAME, ref)
+  end
+  local commit = L.capture({ "git", "-C", SRC, "rev-parse", "--short", "HEAD" }, { check = false, stderr = "null" })
+  if commit == "" then commit = "unknown" end
+  L.fs.chdir(SRC)
+
+  -- ------------------------------------------------------------------------- pomocnicze
+
+  -- Uruchamia instalator z repozytorium (install.sh albo install.lua - w repozytoriach LegendaryOS
+  -- oba bywaja skryptami basha, wiec rozpoznajemy je po shebangu).
+  local function run_repo_installer(...)
+    for _, f in ipairs({ "install.sh", "install.lua" }) do
+      if L.fs.is_file(f) then
+        local first = (L.fs.read(f):match("^[^\n]*")) or ""
+        local cmd
+        if first:find("lua", 1, true) then
+          if not lib.have("lua5.5") then die("[%s] %s jest w Lua, a brak lua5.5", NAME, f) end
+          cmd = { "lua5.5", f, ... }
         else
-            DESTDIR="$DEST" bash "$f" "$@"
-        fi
-        return 0
-    done
-    return 1
-}
+          cmd = { "bash", f, ... }
+        end
+        L.run(cmd, { env = { DESTDIR = DEST } })
+        return true
+      end
+    end
+    return false
+  end
 
-# Szuka zbudowanej binarki (plik wykonywalny, nie biblioteka) w podanych katalogach.
-find_binary() {
-    local d f
-    for d in "$@"; do
-        [[ -d "$d" ]] || continue
-        while IFS= read -r f; do
-            case "$f" in *.so|*.so.*|*.a|*.d|*.o|*.hlib) continue ;; esac
-            echo "$f"; return 0
-        done < <(find "$d" -maxdepth 1 -type f -perm -u+x 2>/dev/null | sort)
-    done
-    return 1
-}
+  -- Szuka zbudowanej binarki (plik wykonywalny, nie biblioteka) w podanych katalogach.
+  local function find_binary(dirs)
+    for _, d in ipairs(dirs) do
+      if L.fs.is_dir(d) then
+        for _, e in ipairs(L.fs.entries(d)) do
+          local skip = e.name:match("%.so$") or e.name:match("%.so%.") or e.name:match("%.a$")
+            or e.name:match("%.d$") or e.name:match("%.o$") or e.name:match("%.hlib$")
+          if e.type == "file" and not skip and (L.fs.stat(e.path).mode & 64) ~= 0 then
+            return e.path
+          end
+        end
+      end
+    end
+    return nil
+  end
 
-install_binary() {   # install_binary <sciezka>
-    [[ "$BIN" != "-" ]] || die "[$NAME] brak nazwy binarki w components.conf"
-    install -D -m 0755 "$1" "$DEST/usr/bin/$BIN"
-    # wpis w menu (jesli mamy dla tej aplikacji)
-    if [[ -f "$ROOT/branding/applications/$BIN.desktop" ]]; then
-        install -D -m 0644 "$ROOT/branding/applications/$BIN.desktop" "$DEST/usr/share/applications/$BIN.desktop"
-    fi
-    log "[$NAME] zainstalowano /usr/bin/$BIN"
-}
+  local function install_binary(path)
+    if not BIN then die("[%s] brak nazwy binarki (pole binary) w config.yml", NAME) end
+    lib.install(path, DEST .. "/usr/bin/" .. BIN, "755")
+    -- wpis w menu (jesli mamy dla tej aplikacji)
+    local desktop = ROOT .. "/branding/applications/" .. BIN .. ".desktop"
+    if L.fs.is_file(desktop) then
+      lib.install(desktop, DEST .. "/usr/share/applications/" .. BIN .. ".desktop", "644")
+    end
+    log("[%s] zainstalowano /usr/bin/%s", NAME, BIN)
+  end
 
-default_app() {      # default_app <mime> <plik.desktop> - domyslna aplikacja (KDE czyta oba pliki)
-    local f
-    for f in mimeapps.list kde-mimeapps.list; do
-        install -d "$DEST/etc/xdg"
-        grep -qs '^\[Default Applications\]' "$DEST/etc/xdg/$f" || printf '[Default Applications]\n' >> "$DEST/etc/xdg/$f"
-        sed -i "/^\[Default Applications\]/a $1=$2" "$DEST/etc/xdg/$f"
-    done
-}
+  -- Domyslna aplikacja dla typu MIME (KDE czyta oba pliki).
+  local function default_app(mime, desktop)
+    for _, f in ipairs({ "mimeapps.list", "kde-mimeapps.list" }) do
+      local path = DEST .. "/etc/xdg/" .. f
+      local lines = L.fs.is_file(path) and L.fs.read_lines(path) or {}
+      local out, header, key = {}, false, mime .. "="
+      for _, line in ipairs(lines) do
+        if line:sub(1, #key) ~= key then out[#out + 1] = line end
+      end
+      for i, line in ipairs(out) do
+        if line == "[Default Applications]" then header = true; table.insert(out, i + 1, key .. desktop); break end
+      end
+      if not header then
+        out[#out + 1] = "[Default Applications]"
+        out[#out + 1] = key .. desktop
+      end
+      lib.write(path, table.concat(out, "\n") .. "\n", "644")
+    end
+  end
 
-record() {
-    install -d "$DEST/usr/share/legendaryos/components.d"
-    printf 'name=%s\nurl=%s\ncommit=%s\nbinary=%s\n' "$NAME" "$URL" "$COMMIT" "$BIN" > "$DEST/usr/share/legendaryos/components.d/$NAME"
-}
+  local function record()
+    local d = DEST .. "/usr/share/legendaryos/components.d/" .. NAME
+    local fields = {
+      { "name", NAME }, { "title", comp.title or NAME }, { "version", comp.version },
+      { "release", comp.release }, { "numbering", comp.numbering },
+      { "url", comp.url }, { "ref", comp.ref }, { "commit", commit }, { "binary", BIN },
+    }
+    local buf = {}
+    for _, kv in ipairs(fields) do buf[#buf + 1] = kv[1] .. "=" .. lib.shq(kv[2]) end
+    lib.write(d, table.concat(buf, "\n") .. "\n", "644")
+  end
 
-# --------------------------------------------------------------------------- handlery
+  -- ------------------------------------------------------------------------- handlery
+  -- Kazdy zwraca nil (sukces) albo EMPTY (nic do zbudowania). Bledy rzuca wyjatkiem.
 
-build_std() {
-    command -v cargo >/dev/null || die "[$NAME] brak cargo"
-    log "[$NAME] cargo build --release (rdzen Lua/Rust)"
-    cargo build --release
-    local so=target/release/liblegendaryos_core.so
-    [[ -f "$so" ]] || die "[$NAME] brak $so po budowie"
-    install -d "$DEST/usr/share/lua/5.5/legendaryos" "$DEST/usr/lib/lua/5.5/legendaryos"
-    cp -r lua/legendaryos/. "$DEST/usr/share/lua/5.5/legendaryos/"
-    install -m 0755 "$so" "$DEST/usr/lib/lua/5.5/legendaryos/core.so"
-    log "[$NAME] biblioteka w /usr/share/lua/5.5 + rdzen w /usr/lib/lua/5.5"
-}
+  local handlers = {}
 
-install_pxde() {
-    log "[$NAME] instalacja systemowa (DESTDIR)"
-    run_repo_installer --system || die "[$NAME] brak install.sh/install.lua w repozytorium PxDE"
-    # Uklad panelu z PxDE przypina Dolphina i Konsole - w LegendaryOS zastepuja je wlasne aplikacje.
-    local js="$DEST/usr/share/plasma/look-and-feel/org.legendaryos.pxde/contents/layouts/org.kde.plasma.desktop-layout.js"
-    if [[ -f "$js" ]]; then
-        sed -i -e 's/org\.kde\.dolphin\.desktop/legendaryos-files.desktop/g' \
-               -e 's/org\.kde\.konsole\.desktop/legendaryos-terminal.desktop/g' "$js"
-        log "[$NAME] panel: Dolphin -> LegendaryOS Files, Konsole -> LegendaryOS Terminal"
+  function handlers.std()
+    if not lib.have("cargo") then die("[%s] brak cargo", NAME) end
+    log("[%s] cargo build --release (rdzen Lua/Rust)", NAME)
+    L.run({ "cargo", "build", "--release" })
+    local so = "target/release/liblegendaryos_core.so"
+    if not L.fs.is_file(so) then die("[%s] brak %s po budowie", NAME, so) end
+    local lua_dst = DEST .. "/usr/share/lua/5.5/legendaryos"
+    L.fs.rm_rf(lua_dst)
+    L.fs.mkdir_p(L.path.dirname(lua_dst))
+    L.fs.cp_r("lua/legendaryos", lua_dst)
+    lib.install(so, DEST .. "/usr/lib/lua/5.5/legendaryos/core.so", "755")
+    log("[%s] biblioteka w /usr/share/lua/5.5 + rdzen w /usr/lib/lua/5.5", NAME)
+    -- wersja zadeklarowana w config.yml kontra faktyczna z Cargo.toml
+    local actual = L.fs.read("Cargo.toml"):match('\nversion%s*=%s*"([^"]+)"')
+    if actual and comp.version and actual ~= comp.version then
+      warn("[%s] config.yml deklaruje wersje %s, a Cargo.toml ma %s", NAME, comp.version, actual)
+    end
+  end
+
+  function handlers.pxde()
+    log("[%s] instalacja systemowa (DESTDIR)", NAME)
+    if not run_repo_installer("--system") then
+      die("[%s] brak install.sh/install.lua w repozytorium PxDE", NAME)
+    end
+    -- Uklad panelu z PxDE przypina Dolphina i Konsole - w LegendaryOS zastepuja je wlasne aplikacje.
+    local js = DEST .. "/usr/share/plasma/look-and-feel/org.legendaryos.pxde/contents/layouts/org.kde.plasma.desktop-layout.js"
+    if L.fs.is_file(js) then
+      local s = L.fs.read(js)
+      s = s:gsub("org%.kde%.dolphin%.desktop", "legendaryos-files.desktop")
+      s = s:gsub("org%.kde%.konsole%.desktop", "legendaryos-terminal.desktop")
+      L.fs.write(js, s)
+      log("[%s] panel: Dolphin -> LegendaryOS Files, Konsole -> LegendaryOS Terminal", NAME)
     else
-        warn "[$NAME] nie znaleziono ukladu panelu ($js)"
-    fi
-}
+      warn("[%s] nie znaleziono ukladu panelu (%s)", NAME, js)
+    end
+  end
 
-install_terminal() {
-    # Instalator terminala kopiuje etc/profile.d/legendaryos-terminal.sh; jesli w repo plik ma nazwe bez ".sh", dorob kopie.
-    if [[ -f etc/profile.d/legendaryos-terminal && ! -f etc/profile.d/legendaryos-terminal.sh ]]; then
-        cp etc/profile.d/legendaryos-terminal etc/profile.d/legendaryos-terminal.sh
-    fi
-    log "[$NAME] instalacja systemowa (konfiguracja WezTerm)"
-    run_repo_installer --system || die "[$NAME] brak install.sh/install.lua w repozytorium terminala"
-    default_app x-scheme-handler/terminal legendaryos-terminal.desktop
-}
+  function handlers.terminal()
+    -- Instalator terminala kopiuje etc/profile.d/legendaryos-terminal.sh; jesli w repo plik ma nazwe bez ".sh", dorob kopie.
+    if L.fs.is_file("etc/profile.d/legendaryos-terminal") and not L.fs.is_file("etc/profile.d/legendaryos-terminal.sh") then
+      L.fs.cp("etc/profile.d/legendaryos-terminal", "etc/profile.d/legendaryos-terminal.sh")
+    end
+    log("[%s] instalacja systemowa (konfiguracja WezTerm)", NAME)
+    if not run_repo_installer("--system") then
+      die("[%s] brak install.sh/install.lua w repozytorium terminala", NAME)
+    end
+    default_app("x-scheme-handler/terminal", "legendaryos-terminal.desktop")
+  end
 
-# `legendary` jest napisany w Z#: instalator potrzebuje zzc+gcc (binarka natywna) albo zsi (launcher).
-# Narzedzi nie pobieramy sami - podaj ZZC_URL / ZSI_URL (patrz scripts/install-toolchain.sh). Bez nich komponent jest pomijany.
-install_legendary() {
-    if ! { command -v zzc >/dev/null && command -v gcc >/dev/null; } && ! command -v zsi >/dev/null; then
-        warn "[$NAME] brak zzc/zsi (kompilator Z#) - pomijam. Ustaw ARG ZZC_URL lub ZSI_URL, zeby go zbudowac"
-        return $EMPTY
-    fi
-    run_repo_installer || die "[$NAME] brak install.sh/install.lua"
-}
+  -- `legendary` jest napisany w Z#: instalator potrzebuje zzc+gcc (binarka natywna) albo zsi (launcher).
+  -- Narzedzi nie pobieramy sami - podaj ZZC_URL / ZSI_URL (patrz install-toolchain.lua). Bez nich komponent jest pomijany.
+  function handlers.legendary()
+    if not ((lib.have("zzc") and lib.have("gcc")) or lib.have("zsi")) then
+      warn("[%s] brak zzc/zsi (kompilator Z#) - pomijam. Ustaw ARG ZZC_URL lub ZSI_URL, zeby go zbudowac", NAME)
+      return EMPTY
+    end
+    if not run_repo_installer() then die("[%s] brak install.sh/install.lua", NAME) end
+  end
 
-has_hsharp_content() {
-    [[ -s Bit.hk && "$(wc -c < Bit.hk)" -ge 20 ]] || return 1
-    [[ -n "$(find . -path ./cache -prune -o -name '*.h#' -size +20c -print -quit 2>/dev/null)" ]]
-}
+  local function has_hsharp_content()
+    local st = L.fs.try_stat("Bit.hk")
+    if not st or st.size < 20 then return false end
+    local found = L.capture({ "find", ".", "-path", "./cache", "-prune", "-o", "-name", "*.h#", "-size", "+20c", "-print", "-quit" },
+      { check = false, stderr = "null" })
+    return found ~= ""
+  end
 
-build_hsharp() {
-    if [[ "$ARCH" != "x86_64" ]]; then
-        warn "[$NAME] toolchain H# jest wydawany tylko dla x86_64 (tu: $ARCH) - pomijam"
-        return $EMPTY
-    fi
-    command -v bit >/dev/null || die "[$NAME] brak bit (toolchain H#)"
-    local triple="x86_64-unknown-linux-gnu"
-    log "[$NAME] bit install"
-    bit install || warn "[$NAME] bit install zwrocil blad (kontynuuje)"
-    log "[$NAME] bit build --release"
-    if ! bit build --release; then
-        if grep -qE '^[[:space:]]*->[[:space:]]*gui\b' Bit.hk; then
-            warn "[$NAME] biblioteka gui: buduje fasade C-ABI recznie i ponawiam"
-            bit install gui || true
-            BIT_SEL_FFI=1 BIT_FFI_TARGET="$triple" bit hlib build gui
-            bit build --release
-        else
-            return 1
-        fi
-    fi
-    local out
-    out="$(find_binary cache/build/release cache/build/debug)" || die "[$NAME] bit build nie zostawil binarki w cache/build"
-    install_binary "$out"
-}
+  local function build_hsharp()
+    if ARCH ~= "x86_64" then
+      warn("[%s] toolchain H# jest wydawany tylko dla x86_64 (tu: %s) - pomijam", NAME, ARCH)
+      return EMPTY
+    end
+    if not lib.have("bit") then die("[%s] brak bit (toolchain H#)", NAME) end
+    local triple = "x86_64-unknown-linux-gnu"
+    log("[%s] bit install", NAME)
+    if not lib.try_run({ "bit", "install" }) then warn("[%s] bit install zwrocil blad (kontynuuje)", NAME) end
+    log("[%s] bit build --release", NAME)
+    if not lib.try_run({ "bit", "build", "--release" }) then
+      local uses_gui = false
+      for line in L.fs.read("Bit.hk"):gmatch("[^\n]+") do
+        if line:match("^%s*%->%s*gui%f[^%w_]") then uses_gui = true end
+      end
+      if not uses_gui then die("[%s] bit build nie powiodl sie", NAME) end
+      warn("[%s] biblioteka gui: buduje fasade C-ABI recznie i ponawiam", NAME)
+      lib.try_run({ "bit", "install", "gui" })
+      L.run({ "bit", "hlib", "build", "gui" }, { env = { BIT_SEL_FFI = "1", BIT_FFI_TARGET = triple } })
+      L.run({ "bit", "build", "--release" })
+    end
+    local out = find_binary({ "cache/build/release", "cache/build/debug" })
+    if not out then die("[%s] bit build nie zostawil binarki w cache/build", NAME) end
+    install_binary(out)
+  end
 
-build_cargo() {
-    command -v cargo >/dev/null || die "[$NAME] brak cargo"
-    log "[$NAME] cargo build --release"
-    cargo build --release
-    local out
-    out="$(find_binary target/release)" || die "[$NAME] cargo nie zostawil binarki w target/release"
-    install_binary "$out"
-}
+  local function build_cargo()
+    if not lib.have("cargo") then die("[%s] brak cargo", NAME) end
+    log("[%s] cargo build --release", NAME)
+    L.run({ "cargo", "build", "--release" })
+    local out = find_binary({ "target/release" })
+    if not out then die("[%s] cargo nie zostawil binarki w target/release", NAME) end
+    install_binary(out)
+  end
 
-build_make() {
-    log "[$NAME] make && make install"
-    make -j"$(nproc)"
-    make install DESTDIR="$DEST" PREFIX=/usr
-}
+  local function build_make()
+    log("[%s] make && make install", NAME)
+    L.run({ "make", "-j" .. L.sys.cpu_count() })
+    L.run({ "make", "install", "DESTDIR=" .. DEST, "PREFIX=/usr" })
+  end
 
-build_app() {
-    if [[ -f Bit.hk ]]; then
-        has_hsharp_content || { warn "[$NAME] repozytorium puste (Bit.hk / zrodla .h#) - pomijam"; return $EMPTY; }
-        build_hsharp
-    elif [[ -f Cargo.toml ]]; then build_cargo
-    elif [[ -f Makefile || -f makefile ]]; then build_make
-    elif [[ -f install.sh || -f install.lua ]]; then run_repo_installer --system
+  function handlers.auto()
+    if L.fs.is_file("Bit.hk") then
+      if not has_hsharp_content() then
+        warn("[%s] repozytorium puste (Bit.hk / zrodla .h#) - pomijam", NAME)
+        return EMPTY
+      end
+      return build_hsharp()
+    elseif L.fs.is_file("Cargo.toml") then return build_cargo()
+    elseif L.fs.is_file("Makefile") or L.fs.is_file("makefile") then return build_make()
+    elseif L.fs.is_file("install.sh") or L.fs.is_file("install.lua") then run_repo_installer("--system")
     else
-        warn "[$NAME] repozytorium bez kodu do zbudowania - pomijam"
-        return $EMPTY
-    fi
-}
+      warn("[%s] repozytorium bez kodu do zbudowania - pomijam", NAME)
+      return EMPTY
+    end
+  end
 
-# --------------------------------------------------------------------------- start
-# Handler leci w subshellu z wlaczonym `set -e`, a kod wyjscia czytamy z $? (zwykle `|| rc=$?` wylaczaloby set -e w srodku).
-handler() {
-    case "$NAME" in
-        std-legendaryos)      build_std ;;
-        PxDE)                 install_pxde ;;
-        LegendaryOS-Terminal) install_terminal ;;
-        legendary)            install_legendary ;;
-        *)                    build_app ;;
-    esac
-}
-set +e
-( set -e; handler )
-rc=$?
-set -e
-[[ $rc -eq 0 ]] || exit $rc
+  -- ------------------------------------------------------------------------- start
+  local handler = handlers[comp.handler or "auto"]
+  if not handler then die("[%s] nieznany handler: %s", NAME, tostring(comp.handler)) end
 
-# domyslne aplikacje systemu (tylko gdy dany komponent faktycznie sie zbudowal)
-case "$NAME" in
-    LegendaryOS-Files)  default_app inode/directory legendaryos-files.desktop ;;
-    LegendaryOS-Editior) default_app text/plain legendaryos-editor.desktop ;;
-esac
-record
+  local ok, res = pcall(handler)
+  if not ok then
+    if not L.errors.is(res, "exit") then
+      io.stderr:write(L.errors.format(res), "\n")
+    end
+    return 1
+  end
+  if res == EMPTY then return EMPTY end
+
+  -- domyslne aplikacje systemu (tylko gdy dany komponent faktycznie sie zbudowal)
+  for _, app in ipairs(comp.default_apps or {}) do
+    default_app(app.mime, app.desktop)
+  end
+  record()
+  return 0
+end)
