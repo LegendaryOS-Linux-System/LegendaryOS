@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LegendaryOS Editor
+GenericName=Edytor tekstu
+Comment=Prosty edytor tekstu
+Exec=legendaryos-editor %F
+Icon=accessories-text-editor
+Categories=Utility;TextEditor;
+MimeType=text/plain;
+StartupNotify=true
+Terminal=false
