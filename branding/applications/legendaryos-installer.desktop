@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LegendaryOS Installer
+GenericName=Instalator systemu
+Comment=Zainstaluj LegendaryOS na dysku
+Exec=legendaryos-installer
+Icon=system-software-install
+Categories=System;Settings;
+StartupNotify=true
+Terminal=false
