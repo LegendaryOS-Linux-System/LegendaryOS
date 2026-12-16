@@ -40,6 +40,8 @@ RUN lua5.5 /tmp/legendaryos/scripts/install-packages.lua for-phones "${BRANCH}"
 
 COPY --from=components /out/ /
 COPY rootfs/common/ /
+RUN lua5.5 /tmp/legendaryos/scripts/install-zsh.lua
+
 RUN BUILD_ID="${BUILD_ID}" lua5.5 /tmp/legendaryos/scripts/finalize.lua for-phones "${BRANCH}" \
     && rm -rf /tmp/legendaryos
 
