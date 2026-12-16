@@ -1,0 +1,209 @@
+name: Build phone
+
+# LegendaryOS for-phones (arm64, KDE Plasma Mobile + PxDE) -> ghcr.io/<wlasciciel>/legendaryos-for-phones:<galaz>
+# To zwykly rootfs (Containerfile.phone), a nie bootc. Opcjonalnie powstaje z niego system.img (GSI) jak w LegendaryOS-Builder.
+# Domyslnie build idzie na natywnym runnerze arm64 (ubuntu-24.04-arm, darmowy dla publicznych repozytoriow).
+# Prywatne repo bez runnerow arm64: ustaw zmienna repozytorium PHONE_RUNNER=ubuntu-24.04 - wtedy uzyty zostanie qemu (wolniej).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Containerfile.phone
+      - components.conf
+      - packages/**
+      - rootfs/common/**
+      - scripts/**
+      - branding/**
+      - .github/workflows/build-phone.yml
+  pull_request:
+    paths:
+      - Containerfile.phone
+      - components.conf
+      - packages/**
+      - rootfs/common/**
+      - scripts/**
+      - branding/**
+      - .github/workflows/build-phone.yml
+  schedule:
+    - cron: "47 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Galaz
+        type: choice
+        options: [classic, blue-environment]
+        default: classic
+      fedora_version:
+        description: Wersja Fedory
+        type: string
+        default: "45"
+      push:
+        description: Wypchnij obraz do rejestru
+        type: boolean
+        default: true
+      build_gsi:
+        description: Zbuduj tez system.img + vbmeta.img (GSI, wymaga push)
+        type: boolean
+        default: false
+      gsi_size_gb:
+        description: Rozmiar system.img (GB)
+        type: string
+        default: "6"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-phone-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      branch: ${{ steps.p.outputs.branch }}
+      fedora: ${{ steps.p.outputs.fedora }}
+      push: ${{ steps.p.outputs.push }}
+      registry: ${{ steps.p.outputs.registry }}
+    steps:
+      - id: p
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_BRANCH: ${{ inputs.branch }}
+          IN_FEDORA: ${{ inputs.fedora_version }}
+          IN_PUSH: ${{ inputs.push }}
+          REGISTRY_VAR: ${{ vars.LEGENDARYOS_REGISTRY }}
+        run: |
+          set -euo pipefail
+          push=true
+          if [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "$IN_PUSH" = false ]; }; then push=false; fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "branch=${IN_BRANCH:-classic}"
+            echo "fedora=${IN_FEDORA:-45}"
+            echo "push=$push"
+            echo "registry=${REGISTRY_VAR:-ghcr.io/$owner}"
+          } >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Obraz arm64 (${{ needs.plan.outputs.branch }})
+    needs: plan
+    runs-on: ${{ vars.PHONE_RUNNER || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 300
+    env:
+      IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-phones
+      BRANCH: ${{ needs.plan.outputs.branch }}
+      FEDORA: ${{ needs.plan.outputs.fedora }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: qemu (tylko gdy runner nie jest arm64)
+        if: runner.arch != 'ARM64'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Przygotuj miejsce i storage podmana
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/containers/storage /etc/containers
+          printf '[storage]\ndriver = "overlay"\ngraphroot = "/mnt/containers/storage"\nrunroot = "/run/containers/storage"\n' | sudo tee /etc/containers/storage.conf >/dev/null
+          df -h / /mnt
+
+      - name: Zbuduj obraz
+        run: |
+          set -euo pipefail
+          day="$(date -u +%Y%m%d)"
+          platform=()
+          [ "$(uname -m)" = aarch64 ] || platform=(--platform linux/arm64)
+          sudo podman build "${platform[@]}" \
+            --build-arg "BRANCH=$BRANCH" \
+            --build-arg "FEDORA_VERSION=$FEDORA" \
+            --build-arg "BUILD_ID=${GITHUB_SHA::7}" \
+            --build-arg "COMPONENTS_REV=${GITHUB_RUN_ID}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -f Containerfile.phone \
+            -t "$IMAGE:$BRANCH" -t "$IMAGE:$BRANCH-$day" -t "$IMAGE:$BRANCH-${GITHUB_SHA::7}" \
+            .
+
+      - name: Podsumowanie
+        run: |
+          {
+            echo "### for-phones / ${BRANCH}"
+            echo
+            echo "Obraz: \`$IMAGE:$BRANCH\` (arm64)"
+            echo
+            echo "Pominiete komponenty:"
+            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'sed "s/^/- /" /usr/share/legendaryos/skipped-components; true' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Zaloguj do rejestru
+        if: needs.plan.outputs.push == 'true'
+        env:
+          REG_USER: ${{ vars.REGISTRY_USER || github.actor }}
+          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          host="${IMAGE%%/*}"
+          printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
+
+      - name: Wypchnij
+        if: needs.plan.outputs.push == 'true'
+        run: |
+          set -euo pipefail
+          for t in "$BRANCH" "$BRANCH-$(date -u +%Y%m%d)" "$BRANCH-${GITHUB_SHA::7}"; do
+            sudo podman push "$IMAGE:$t"
+          done
+
+  gsi:
+    name: GSI (system.img + vbmeta.img)
+    needs: [plan, image]
+    if: ${{ !cancelled() && needs.image.result == 'success' && inputs.build_gsi && needs.plan.outputs.push == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-phones
+      BRANCH: ${{ needs.plan.outputs.branch }}
+      SIZE_GB: ${{ inputs.gsi_size_gb }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Narzedzia
+        run: sudo apt-get update && sudo apt-get install -y e2fsprogs android-sdk-libsparse-utils
+
+      - name: Pobierz obraz i wyeksportuj rootfs
+        env:
+          REG_USER: ${{ vars.REGISTRY_USER || github.actor }}
+          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$REG_TOKEN" | sudo podman login "${IMAGE%%/*}" -u "$REG_USER" --password-stdin
+          sudo podman pull --arch arm64 "$IMAGE:$BRANCH"
+          cid="$(sudo podman create --arch arm64 "$IMAGE:$BRANCH" /usr/lib/systemd/systemd)"
+          mkdir -p gsi-root out
+          sudo podman export "$cid" | sudo tar -x -C gsi-root
+          sudo podman rm "$cid"
+
+      - name: Zbuduj system.img i vbmeta.img
+        run: |
+          set -euo pipefail
+          # ext4 wypelniony zawartoscia rootfs (mkfs.ext4 -d zachowuje wlascicieli/uprawnienia, wiec jako root)
+          truncate -s "${SIZE_GB}G" system.raw
+          sudo mkfs.ext4 -F -L system -d gsi-root system.raw
+          sudo e2fsck -fy system.raw || [ $? -le 1 ]
+          sudo resize2fs -M system.raw
+          img2simg system.raw out/system.img
+          python3 scripts/make-vbmeta.py out/vbmeta.img      # weryfikacja AVB wylaczona (flags=2)
+          (cd out && sha256sum system.img vbmeta.img > SHA256SUMS)
+          ls -lh out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legendaryos-for-phones-${{ needs.plan.outputs.branch }}-gsi
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
