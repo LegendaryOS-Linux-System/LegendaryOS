@@ -11,7 +11,7 @@ on:
     branches: [main]
     paths:
       - Containerfile
-      - components.conf
+      - config.yml
       - packages/**
       - rootfs/**
       - scripts/**
@@ -20,7 +20,7 @@ on:
   pull_request:
     paths:
       - Containerfile
-      - components.conf
+      - config.yml
       - packages/**
       - rootfs/**
       - scripts/**
@@ -160,7 +160,7 @@ jobs:
             echo "Obraz: \`$IMAGE:$BRANCH\`"
             echo
             echo "Komponenty z GitHuba (commit):"
-            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'for f in /usr/share/legendaryos/components.d/*; do . "$f"; echo "- $name @ $commit"; done' || true
+            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'for f in /usr/share/legendaryos/components.d/*; do . "$f"; echo "- $title $version ($release) @ $commit"; done' || true
             echo
             echo "Pominiete (puste / niegotowe repozytoria):"
             sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'sed "s/^/- /" /usr/share/legendaryos/skipped-components; true' || true
