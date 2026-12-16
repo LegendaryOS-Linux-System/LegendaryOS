@@ -18,7 +18,8 @@ config.yml               nazwa, wersja, wydanie i numeracja systemu + lista komp
 packages/                listy RPM (linia z "?" = opcjonalna)
 scripts/                 skrypty budowy w Lua 5.5 + std-legendaryos: bootstrap Lua, toolchain H#, komponenty, pakiety, finalizacja
 rootfs/                  pliki systemowe: usługa pierwszego startu, konfiguracja bootc
-branding/applications/   wpisy menu aplikacji LegendaryOS
+branding/applications/   wpisy menu (.desktop) aplikacji LegendaryOS - WYMAGANY katalog: Containerfile robi `COPY branding/`,
+                         a build-component.lua instaluje <binarka>.desktop obok kazdej zbudowanej aplikacji
 ```
 
 ## Co jest w obrazie desktop
@@ -59,6 +60,7 @@ Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`
 - Ręczne uruchomienie (*Run workflow*): wybór galęzi, wersji Fedory, `build_iso` (bootc-image-builder: ISO/qcow2/raw…), `build_gsi` (telefon).
 
 ## Znane ograniczenia
+- **Nowa aplikacja z menu** = plik `branding/applications/<nazwa-binarki>.desktop` (nazwa jak pole `binary` w `config.yml`).
 - **Galąź `blue-environment` dla desktopu** nie ma jeszcze listy pakietów (`packages/desktop-blue-environment.txt`) – build kończy się czytelnym błędem. Domyślnie budowana jest tylko `classic`.
 - **Telefon**: powstaje rootfs z Plasma Mobile (gdy jest w repo Fedory; inaczej Plasma Desktop). Warstwa startowa urządzenia (jądro, Halium/libhybris) nie jest częścią obrazu. Toolchain H# jest tylko x86_64, więc aplikacje H# (Files, Monitor) na arm64 są pomijane. Konto startowe `legendary` / `legendary` z wymuszoną zmianą hasła.
 - Nazwy pakietów KDE dla Fedory 45 nie były sprawdzane na żywym repo; brakujące pakiety wymagane zatrzymają build z nazwą, a opcjonalne (`?`) są pomijane.
