@@ -1,0 +1,9 @@
+bind-utils
+tcpdump
+traceroute
+?cockpit
+?cockpit-podman
+?cockpit-storaged
+?cockpit-networkmanager
+?iotop
+?ncdu
