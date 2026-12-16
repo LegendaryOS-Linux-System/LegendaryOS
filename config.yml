@@ -1,0 +1,225 @@
+system:
+  name: LegendaryOS                 # NAME w os-release
+  id: legendaryos                   # ID w os-release (ID_LIKE=fedora zostaje)
+  version: "0.1.0"                  # VERSION_ID
+  release: preview                  # nazwa wydania: preview | beta | stable | lts
+  codename: Genesis                 # VERSION_CODENAME  (TODO: wpisz wlasna nazwe kodowa)
+  numbering: semver                 # schemat numeracji: semver (MAJOR.MINOR.PATCH) | calver (YYYY.MM.PATCH)
+  version_format: "{version}+{build}"   # pelna wersja; {version} {release} {codename} {build}
+  home_url: https://github.com/LegendaryOS-Linux-System
+  fedora_base: 45                   # domyslna wersja Fedory (ARG FEDORA_VERSION w Containerfile)
+  default_branch: classic
+
+# Galezie obrazu: classic = KDE Plasma + PxDE
+branches: [classic, blue-environment]
+
+# ----------------------------------------------------------------------------- edycje
+editions:
+  for-desktops:
+    image: legendaryos-for-desktops
+    package_lists: [common, "desktop-{branch}"]    # packages/<lista>.txt
+    services:
+      enable: [NetworkManager.service, firewalld.service, chronyd.service, sddm.service]
+      try_enable: [bluetooth.service]              # bez bledu, gdy uslugi nie ma
+      default_target: graphical.target
+    require_commands: [wezterm]
+    require_paths: [/usr/share/plasma/look-and-feel/org.legendaryos.pxde]
+    warn_paths: [/usr/share/sddm/themes/PxDE]
+  for-servers:
+    image: legendaryos-for-servers
+    package_lists: [common, server]
+    services:
+      enable: [NetworkManager.service, firewalld.service, chronyd.service, sshd.service]
+      try_enable: [cockpit.socket]
+      default_target: multi-user.target
+  for-phones:
+    image: legendaryos-for-phones
+    package_lists: ["phone-{branch}"]
+    extra_exclude: [kernel, kernel-core, kernel-modules, kernel-modules-core, kernel-modules-extra]
+    services:
+      enable: [NetworkManager.service, ModemManager.service, chronyd.service, sddm.service]
+      try_enable: [bluetooth.service]
+      default_target: graphical.target
+    # Telefon nie ma instalatora, ktory zapisalby firstboot.lua - konto startowe z haslem wygasajacym od razu.
+    bootstrap_user:
+      name: legendary
+      password: legendary
+      groups: wheel
+      shell: /bin/bash
+
+# ----------------------------------------------------------------------------- pakiety
+packages:
+  # Zastepowane przez aplikacje LegendaryOS - nie moga wpasc do obrazu nawet jako zaleznosc.
+  exclude: [dolphin, konsole, kate, kwrite, plasma-systemmonitor, ksysguard, plasma-login-manager]
+  phone_fallback_shell: [plasma-desktop, plasma-workspace, plasma-systemsettings]
+  wezterm:
+    copr: wezfurlong/wezterm-nightly
+    version: nightly
+
+# ----------------------------------------------------------------------------- toolchain (tylko do budowy)
+toolchain:
+  lua:
+    version: "5.5.1"
+    tag: v5.5.1                     # tag w https://github.com/lua/lua.git
+    url: https://github.com/lua/lua.git
+    root: /usr/                     # LUA_ROOT => /usr/share/lua/5.5 i /usr/lib/lua/5.5
+  std:
+    version: "0.2.0"
+    url: https://github.com/LegendaryOS-Linux-System/std-legendaryos.git
+    ref: ""                         # pusty = domyslna galaz; mozna podac tag, np. v0.2.0
+  hackeros_org: https://github.com/HackerOS-Linux-System
+  tools:                            # pobierane z <hackeros_org>/<repo>/releases/<version>/download/<asset>
+    - { name: hsharp,  repo: H-Sharp,      asset: hsharp,  install_as: hsharp,  version: latest, aliases: ["h#"] }
+    - { name: bit,     repo: bit,          asset: bit,     install_as: bit,     version: latest }
+    - { name: hackerc, repo: HackerScript, asset: hackerc, install_as: hackerc, version: latest }
+  hsharp_std:
+    repo: H-Sharp
+    dir: std
+    target: "/usr/lib/HackerOS/H#/std"
+
+# ----------------------------------------------------------------------------- komponenty
+# name          nazwa repozytorium (klucz w components.d)
+# title         nazwa wyswietlana
+# version       zadeklarowana wersja komponentu (zapisywana w obrazie)
+# release       nazwa wydania komponentu
+# numbering     schemat numeracji komponentu
+# url / ref     repozytorium i galaz/tag/commit do sklonowania (ref pusty = domyslna galaz)
+# binary        nazwa binarki w /usr/bin ("" = komponent bez binarki)
+# editions      for-desktops | for-servers | for-phones
+# branches      "*" albo lista galezi
+# mode          required (blad budowy przerywa) | optional (pomijany, gdy pusty/niegotowy)
+# handler       auto (wykryj po plikach repo) | std | pxde | terminal | legendary
+# default_apps  domyslne aplikacje systemu (MIME -> plik .desktop), ustawiane po udanej budowie
+components:
+  - name: std-legendaryos
+    title: std-legendaryos
+    version: "0.2.0"
+    release: preview
+    numbering: semver
+    url: "@toolchain.std"           # adres i ref z sekcji toolchain.std
+    binary: ""
+    editions: [for-desktops, for-servers, for-phones]
+    branches: "*"
+    mode: required
+    handler: std
+
+  - name: PxDE
+    title: PxDE
+    version: "0.0.0"                # TODO: repozytorium nie deklaruje wersji
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/PxDE.git
+    ref: ""
+    binary: ""
+    editions: [for-desktops, for-phones]
+    branches: [classic]
+    mode: required
+    handler: pxde
+
+  - name: LegendaryOS-Terminal
+    title: LegendaryOS Terminal
+    version: "0.0.0"                # TODO
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Terminal.git
+    ref: ""
+    binary: ""
+    editions: [for-desktops]
+    branches: "*"
+    mode: required
+    handler: terminal
+
+  - name: legendary
+    title: legendary
+    version: "0.1.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/legendary.git
+    ref: ""
+    binary: legendary
+    editions: [for-desktops, for-servers, for-phones]
+    branches: "*"
+    mode: optional
+    handler: legendary
+
+  - name: LegendaryOS-Files
+    title: LegendaryOS Files
+    version: "0.2.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Files.git
+    ref: ""
+    binary: legendaryos-files
+    editions: [for-desktops, for-phones]
+    branches: "*"
+    mode: optional
+    handler: auto
+    default_apps:
+      - { mime: inode/directory, desktop: legendaryos-files.desktop }
+
+  - name: LegendaryOS-Monitor
+    title: LegendaryOS Monitor
+    version: "0.0.0"                # TODO
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Monitor.git
+    ref: ""
+    binary: legendaryos-monitor
+    editions: [for-desktops, for-phones]
+    branches: "*"
+    mode: optional
+    handler: auto
+
+  - name: LegendaryOS-Editior
+    title: LegendaryOS Editor
+    version: "0.0.0"                # TODO
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Editior.git
+    ref: ""
+    binary: legendaryos-editor
+    editions: [for-desktops]
+    branches: "*"
+    mode: optional
+    handler: auto
+    default_apps:
+      - { mime: text/plain, desktop: legendaryos-editor.desktop }
+
+  - name: LegendaryOS-Installer
+    title: LegendaryOS Installer
+    version: "0.2.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Installer.git
+    ref: ""
+    binary: legendaryos-installer
+    editions: [for-desktops]
+    branches: "*"
+    mode: optional
+    handler: auto
+
+  - name: LegendaryOS-Media-Writter
+    title: LegendaryOS Media Writer
+    version: "0.1.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Media-Writter.git
+    ref: ""
+    binary: legendaryos-media-writer
+    editions: [for-desktops]
+    branches: "*"
+    mode: optional
+    handler: auto
+
+  - name: LegendaryOS-Builder
+    title: LegendaryOS Builder
+    version: "0.2.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Builder.git
+    ref: ""
+    binary: legendaryos-builder
+    editions: [for-desktops, for-servers]
+    branches: "*"
+    mode: optional
+    handler: auto
