@@ -14,23 +14,41 @@ Obrazy lądują w `ghcr.io/<właściciel-repo>/…` (dla organizacji: `ghcr.io/l
 ```
 Containerfile            bootc: for-desktops / for-servers (ARG EDITION, BRANCH, FEDORA_VERSION)
 Containerfile.phone      rootfs arm64 dla telefonów (nie bootc)
-components.conf          lista komponentów klonowanych z GitHuba podczas budowy
+config.yml               nazwa, wersja, wydanie i numeracja systemu + lista komponentów (wersje, ref, edycje) + toolchain
 packages/                listy RPM (linia z "?" = opcjonalna)
-scripts/                 toolchain H#, Lua 5.5, budowa komponentów, pakiety, finalizacja
+scripts/                 skrypty budowy w Lua 5.5 + std-legendaryos: bootstrap Lua, toolchain H#, komponenty, pakiety, finalizacja
 rootfs/                  pliki systemowe: usługa pierwszego startu, konfiguracja bootc
 branding/applications/   wpisy menu aplikacji LegendaryOS
 ```
 
 ## Co jest w obrazie desktop
 - **PxDE** instalowany przez własny skrypt PxDE (`install.sh`/`install.lua --system`); panel zamiast Dolphina i Konsole przypina LegendaryOS Files i Terminal.
-- **Brak** Dolphina, Konsole, Kate i Plasma System Monitor (wykluczone w `scripts/install-packages.sh`).
+- **Brak** Dolphina, Konsole, Kate i Plasma System Monitor (wykluczone w `config.yml` → `packages.exclude`).
 - **Lua 5.5** (`/usr/bin/lua5.5`) + **std-legendaryos**: `/usr/share/lua/5.5/legendaryos`, rdzeń `/usr/lib/lua/5.5/legendaryos/core.so` → `require("legendaryos")`.
 - Domyślne aplikacje (`/etc/xdg/mimeapps.list`): foldery → LegendaryOS Files, tekst → LegendaryOS Editor (gdy dany komponent się zbudował).
 - `/usr/share/legendaryos/components.d/` – z jakiego commita zbudowano każdy komponent; `skipped-components` – co pominięto.
 
 ## Komponenty niegotowe
 Komponent z pustym repozytorium (dziś: Files, Monitor, Editior) jest **pomijany z ostrzeżeniem**, a wpis w podsumowaniu joba to pokazuje. Gdy repozytorium ma kod, a budowa się wysypie – build się przerywa (ręcznie można to wyłączyć: `allow_component_failure`).
-Nowy komponent = jedna linia w `components.conf` (H# `Bit.hk`, Cargo, Make albo `install.sh`).
+Nowy komponent = jeden wpis w `components:` w `config.yml` (H# `Bit.hk`, Cargo, Make albo `install.sh`).
+
+## config.yml
+Jedno źródło prawdy dla budowy (czytane przez `scripts/*.lua` przez `L.yaml`):
+
+| Sekcja | Co deklaruje |
+|---|---|
+| `system` | `name`, `id`, `version`, `release` (nazwa wydania), `codename`, `numbering` (semver/calver), `version_format`, `fedora_base` |
+| `editions` | per edycja: obraz, listy pakietów, usługi do włączenia, domyślny target, kontrole obrazu, konto startowe telefonu |
+| `packages` | wykluczenia (zastępowane aplikacjami LegendaryOS), powłoka zastępcza telefonu, Copr WezTerma |
+| `toolchain` | Lua (`tag`), std-legendaryos (`url`/`ref`), narzędzia H# (`version: latest` albo tag) |
+| `components` | per narzędzie: `name`, `title`, `version`, `release`, `numbering`, `url`, `ref`, `binary`, `editions`, `branches`, `mode`, `handler`, `default_apps` |
+
+Kopia pliku trafia do obrazu jako `/usr/share/legendaryos/config.yml`, a `components.d/<nazwa>` zapisuje wersję, wydanie i commit każdego komponentu.
+
+## Skrypty (`scripts/`)
+Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`, `L.yaml`, `L.http`…). Wyjątki, które nie mogą go używać z natury:
+- `ensure-lua55.lua` — bootstrap (buduje Lua 5.5 i std-legendaryos), uruchamiany na systemowej Lua (`lua`, 5.4) — czysta Lua bez biblioteki;
+- `make-vbmeta.lua` — używa tylko `string.pack`, więc działa też na `lua5.4` z apt na runnerze CI (std-legendaryos wykorzystuje, gdy jest dostępny).
 
 ## Pierwszy start
 `LegendaryOS Installer` zapisuje `/var/lib/legendaryos/firstboot.lua`; usługa `legendaryos-firstboot.service` (`/usr/libexec/legendaryos/firstboot.lua`) ustawia hostname, locale, klawiaturę, strefę czasu, konto (z haszem hasła), sudo, SSH i autologin SDDM, po czym kasuje plik z haszem. Dane są walidowane, a plik wczytywany w pustym środowisku Lua.
@@ -44,4 +62,4 @@ Nowy komponent = jedna linia w `components.conf` (H# `Bit.hk`, Cargo, Make albo 
 - **Galąź `blue-environment` dla desktopu** nie ma jeszcze listy pakietów (`packages/desktop-blue-environment.txt`) – build kończy się czytelnym błędem. Domyślnie budowana jest tylko `classic`.
 - **Telefon**: powstaje rootfs z Plasma Mobile (gdy jest w repo Fedory; inaczej Plasma Desktop). Warstwa startowa urządzenia (jądro, Halium/libhybris) nie jest częścią obrazu. Toolchain H# jest tylko x86_64, więc aplikacje H# (Files, Monitor) na arm64 są pomijane. Konto startowe `legendary` / `legendary` z wymuszoną zmianą hasła.
 - Nazwy pakietów KDE dla Fedory 45 nie były sprawdzane na żywym repo; brakujące pakiety wymagane zatrzymają build z nazwą, a opcjonalne (`?`) są pomijane.
-- `ID=legendaryos` w os-release (z `ID_LIKE=fedora`): jeśli bootc-image-builder nie rozpozna bazy, zostaw `ID=fedora` w `scripts/finalize.sh`.
+- `ID=legendaryos` w os-release (z `ID_LIKE=fedora`): jeśli bootc-image-builder nie rozpozna bazy, zostaw `ID=fedora` w `config.yml` (`system.id`). `VERSION`/`VERSION_ID` w os-release zostają Fedory (bootc-image-builder dobiera po nich definicję dystrybucji); wersja LegendaryOS jest w `LEGENDARYOS_VERSION`, `LEGENDARYOS_RELEASE`, `LEGENDARYOS_CODENAME`.
