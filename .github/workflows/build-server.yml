@@ -1,0 +1,237 @@
+name: Build server
+
+# LegendaryOS for-servers (Fedora atomic / bootc, bez srodowiska graficznego) -> ghcr.io/<wlasciciel>/legendaryos-for-servers:<galaz>
+# Zawartosc: std-legendaryos (Lua 5.5), legendary (CLI), LegendaryOS Builder, cockpit/podman/firewalld.
+# Galezie classic i blue-environment roznia sie tylko etykieta - serwer nie ma srodowiska graficznego, a instalator
+# i LegendaryOS-Builder oczekuja obu tagow, wiec domyslnie budujemy oba.
+# Reczne uruchomienie (Actions -> Build server -> Run workflow) pozwala dodatkowo zrobic ISO / QCOW2 / RAW / AMI...
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Containerfile
+      - components.conf
+      - packages/**
+      - rootfs/**
+      - scripts/**
+      - branding/**
+      - .github/workflows/build-server.yml
+  pull_request:
+    paths:
+      - Containerfile
+      - components.conf
+      - packages/**
+      - rootfs/**
+      - scripts/**
+      - branding/**
+      - .github/workflows/build-server.yml
+  schedule:
+    - cron: "23 3 * * 1"          # co poniedzialek: swieze komponenty z GitHuba i aktualizacje Fedory
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Galaz
+        type: choice
+        options: [classic, blue-environment, all]
+        default: all
+      fedora_version:
+        description: Wersja Fedory (baza fedora-bootc)
+        type: string
+        default: "45"
+      push:
+        description: Wypchnij obraz do rejestru
+        type: boolean
+        default: true
+      allow_component_failure:
+        description: Pomin komponenty, ktore maja kod, ale sie nie buduja (zamiast przerywac)
+        type: boolean
+        default: false
+      build_iso:
+        description: Zbuduj tez obraz dysku (bootc-image-builder, wymaga push)
+        type: boolean
+        default: false
+      iso_type:
+        description: Typ obrazu dysku
+        type: choice
+        options: [anaconda-iso, qcow2, raw, vmdk, vhd, ami, gce]
+        default: anaconda-iso
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-server-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  EDITION: for-servers
+  IMAGE_NAME: legendaryos-for-servers
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    outputs:
+      branches: ${{ steps.p.outputs.branches }}
+      fedora: ${{ steps.p.outputs.fedora }}
+      push: ${{ steps.p.outputs.push }}
+      registry: ${{ steps.p.outputs.registry }}
+    steps:
+      - id: p
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_BRANCH: ${{ inputs.branch }}
+          IN_FEDORA: ${{ inputs.fedora_version }}
+          IN_PUSH: ${{ inputs.push }}
+          REGISTRY_VAR: ${{ vars.LEGENDARYOS_REGISTRY }}
+        run: |
+          set -euo pipefail
+          case "${IN_BRANCH:-all}" in
+            classic)          branches='["classic"]' ;;
+            blue-environment) branches='["blue-environment"]' ;;
+            *)                branches='["classic","blue-environment"]' ;;
+          esac
+          push=true
+          if [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "$IN_PUSH" = false ]; }; then push=false; fi
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          {
+            echo "branches=$branches"
+            echo "fedora=${IN_FEDORA:-45}"
+            echo "push=$push"
+            echo "registry=${REGISTRY_VAR:-ghcr.io/$owner}"
+          } >> "$GITHUB_OUTPUT"
+
+  image:
+    name: Obraz (${{ matrix.branch }})
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
+    env:
+      IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-servers
+      BRANCH: ${{ matrix.branch }}
+      FEDORA: ${{ needs.plan.outputs.fedora }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Przygotuj miejsce i storage podmana (/mnt ma wiecej miejsca niz /)
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/containers/storage /etc/containers
+          printf '[storage]\ndriver = "overlay"\ngraphroot = "/mnt/containers/storage"\nrunroot = "/run/containers/storage"\n' | sudo tee /etc/containers/storage.conf >/dev/null
+          podman --version
+          df -h / /mnt
+
+      - name: Zbuduj obraz
+        env:
+          ALLOW_FAIL: ${{ inputs.allow_component_failure && '1' || '0' }}
+          ZZC_URL: ${{ vars.ZZC_URL }}
+          ZSI_URL: ${{ vars.ZSI_URL }}
+        run: |
+          set -euo pipefail
+          day="$(date -u +%Y%m%d)"
+          sudo podman build \
+            --build-arg "EDITION=$EDITION" \
+            --build-arg "BRANCH=$BRANCH" \
+            --build-arg "FEDORA_VERSION=$FEDORA" \
+            --build-arg "BUILD_ID=${GITHUB_SHA::7}" \
+            --build-arg "ALLOW_COMPONENT_FAILURE=$ALLOW_FAIL" \
+            --build-arg "COMPONENTS_REV=${GITHUB_RUN_ID}" \
+            --build-arg "ZZC_URL=${ZZC_URL:-}" \
+            --build-arg "ZSI_URL=${ZSI_URL:-}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            -f Containerfile \
+            -t "$IMAGE:$BRANCH" -t "$IMAGE:$BRANCH-$day" -t "$IMAGE:$BRANCH-${GITHUB_SHA::7}" \
+            .
+          sudo podman images
+
+      - name: Podsumowanie (ktore komponenty weszly do obrazu)
+        run: |
+          {
+            echo "### ${EDITION} / ${BRANCH}"
+            echo
+            echo "Obraz: \`$IMAGE:$BRANCH\`"
+            echo
+            echo "Komponenty z GitHuba (commit):"
+            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'for f in /usr/share/legendaryos/components.d/*; do . "$f"; echo "- $name @ $commit"; done' || true
+            echo
+            echo "Pominiete (puste / niegotowe repozytoria):"
+            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'sed "s/^/- /" /usr/share/legendaryos/skipped-components; true' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Zaloguj do rejestru
+        if: needs.plan.outputs.push == 'true'
+        env:
+          REG_USER: ${{ vars.REGISTRY_USER || github.actor }}
+          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          host="${IMAGE%%/*}"
+          printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
+
+      - name: Wypchnij
+        if: needs.plan.outputs.push == 'true'
+        run: |
+          set -euo pipefail
+          for t in "$BRANCH" "$BRANCH-$(date -u +%Y%m%d)" "$BRANCH-${GITHUB_SHA::7}"; do
+            sudo podman push "$IMAGE:$t"
+          done
+
+  disk-image:
+    name: Obraz dysku (${{ matrix.branch }})
+    needs: [plan, image]
+    if: ${{ !cancelled() && inputs.build_iso && needs.plan.outputs.push == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
+    env:
+      IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-servers
+      BRANCH: ${{ matrix.branch }}
+      TYPE: ${{ inputs.iso_type }}
+    steps:
+      - name: Przygotuj miejsce i storage podmana
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo mkdir -p /mnt/containers/storage /etc/containers
+          printf '[storage]\ndriver = "overlay"\ngraphroot = "/mnt/containers/storage"\nrunroot = "/run/containers/storage"\n' | sudo tee /etc/containers/storage.conf >/dev/null
+          df -h / /mnt
+
+      - name: Zaloguj do rejestru i pobierz obraz
+        env:
+          REG_USER: ${{ vars.REGISTRY_USER || github.actor }}
+          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          host="${IMAGE%%/*}"
+          printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
+          sudo podman pull "$IMAGE:$BRANCH"
+
+      - name: bootc-image-builder (to samo polecenie co LegendaryOS-Builder)
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          sudo podman run --rm --privileged --pull=newer \
+            -v /mnt/containers/storage:/var/lib/containers/storage \
+            -v "$PWD/out":/output \
+            quay.io/centos-bootc/bootc-image-builder:latest \
+            --type "$TYPE" --target-arch amd64 --local "$IMAGE:$BRANCH"
+          sudo chown -R "$(id -u):$(id -g)" out
+          (cd out && find . -type f ! -name SHA256SUMS -print0 | xargs -0 sha256sum > SHA256SUMS)
+          find out -type f -exec ls -lh {} +
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: legendaryos-for-servers-${{ matrix.branch }}-${{ inputs.iso_type }}
+          path: out/
+          retention-days: 7
+          if-no-files-found: error
