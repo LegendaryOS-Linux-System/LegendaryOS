@@ -3,7 +3,7 @@ ARG FEDORA_VERSION=45
 # ============================================================================ 1. toolchain
 # Kompilatory i H#/bit/hackerc - TYLKO do budowy, do obrazu koncowego nie trafiaja.
 FROM quay.io/fedora/fedora:${FEDORA_VERSION} AS toolchain
-RUN dnf -y install git curl ca-certificates findutils tar xz which make gcc gcc-c++ clang \
+RUN dnf -y install git curl ca-certificates findutils diffutils tar xz which make gcc gcc-c++ clang \
         rust cargo pkgconf-pkg-config openssl-devel lua \
     && dnf clean all
 ARG ZZC_URL=
