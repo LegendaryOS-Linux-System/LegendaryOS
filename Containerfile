@@ -4,12 +4,16 @@ ARG FEDORA_VERSION=45
 # Kompilatory i H#/bit/hackerc - TYLKO do budowy, do obrazu koncowego nie trafiaja.
 FROM quay.io/fedora/fedora:${FEDORA_VERSION} AS toolchain
 RUN dnf -y install git curl ca-certificates findutils tar xz which make gcc gcc-c++ clang \
-        rust cargo pkgconf-pkg-config openssl-devel \
+        rust cargo pkgconf-pkg-config openssl-devel lua \
     && dnf clean all
 ARG ZZC_URL=
 ARG ZSI_URL=
+COPY config.yml /src/config.yml
 COPY scripts/ /src/scripts/
-RUN /src/scripts/install-toolchain.sh
+# Bootstrap: systemowa Lua (pakiet `lua`) uruchamia TYLKO ensure-lua55.lua, ktory buduje Lua 5.5 i std-legendaryos;
+# wszystkie pozostale skrypty sa juz w Lua 5.5 + std-legendaryos.
+RUN lua /src/scripts/ensure-lua55.lua --with-std /
+RUN lua5.5 /src/scripts/install-toolchain.lua
 
 # ============================================================================ 2. komponenty
 # Lua 5.5, std-legendaryos, PxDE, Terminal i aplikacje LegendaryOS (klonowane z GitHuba) -> /out
@@ -20,11 +24,10 @@ ARG BRANCH=classic
 ARG ALLOW_COMPONENT_FAILURE=0
 # zmiana tej wartosci (np. data/sha) uniewaznia cache warstwy i wymusza ponowne pobranie komponentow z GitHuba
 ARG COMPONENTS_REV=0
-COPY components.conf /src/components.conf
 COPY branding/ /src/branding/
 RUN echo "components rev: ${COMPONENTS_REV}" \
-    && /src/scripts/ensure-lua55.sh /out \
-    && /src/scripts/build-components.sh "${EDITION}" "${BRANCH}" /out
+    && lua5.5 /src/scripts/ensure-lua55.lua /out \
+    && lua5.5 /src/scripts/build-components.lua "${EDITION}" "${BRANCH}" /out
 
 # ============================================================================ 3. obraz koncowy
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
@@ -43,14 +46,19 @@ LABEL containers.bootc="1" \
 # pakiety (RPM)
 COPY packages/ /tmp/legendaryos/packages/
 COPY scripts/ /tmp/legendaryos/scripts/
-RUN /tmp/legendaryos/scripts/install-packages.sh "${EDITION}" "${BRANCH}"
+COPY config.yml /tmp/legendaryos/config.yml
+# interpreter Lua 5.5 + std-legendaryos z etapu 2 - potrzebne juz teraz, bo install-packages i finalize sa w Lua
+COPY --from=components /out/usr/bin/lua5.5 /usr/bin/lua5.5
+COPY --from=components /out/usr/share/lua/ /usr/share/lua/
+COPY --from=components /out/usr/lib/lua/ /usr/lib/lua/
+RUN lua5.5 /tmp/legendaryos/scripts/install-packages.lua "${EDITION}" "${BRANCH}"
 
 # komponenty zbudowane w etapie 2 + pliki systemowe z repozytorium
 COPY --from=components /out/ /
 COPY rootfs/common/ /
 COPY rootfs/bootc/ /
 
-RUN BUILD_ID="${BUILD_ID}" /tmp/legendaryos/scripts/finalize.sh "${EDITION}" "${BRANCH}" \
+RUN BUILD_ID="${BUILD_ID}" lua5.5 /tmp/legendaryos/scripts/finalize.lua "${EDITION}" "${BRANCH}" \
     && rm -rf /tmp/legendaryos
 
 RUN bootc container lint
