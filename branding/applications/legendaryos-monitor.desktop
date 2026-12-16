@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LegendaryOS Monitor
+GenericName=Monitor systemu
+Comment=Procesy, pamiec, procesor i dysk
+Exec=legendaryos-monitor
+Icon=utilities-system-monitor
+Categories=System;Monitor;
+StartupNotify=true
+Terminal=false
