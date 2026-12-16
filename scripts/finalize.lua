@@ -1,76 +1,117 @@
-#!/usr/bin/env bash
-# Koncowa konfiguracja obrazu: tozsamosc systemu, uslugi, cache'e, sprzatanie.
-#   finalize.sh <edycja> <galaz>        (BUILD_ID z ARG/ENV, opcjonalnie)
-set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$HERE/lib.sh"
-EDITION="${1:?edycja}"; BRANCH="${2:?galaz}"; BUILD_ID="${BUILD_ID:-local}"
+#!/usr/bin/env lua5.5
+-- Koncowa konfiguracja obrazu: tozsamosc systemu, uslugi, cache'e, kontrole, sprzatanie.
+-- Nazwa, wersja, wydanie, numeracja i uslugi pochodza z config.yml.
+--   finalize.lua <edycja> <galaz>        (BUILD_ID z ENV, opcjonalnie)
+local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
+package.path = HERE .. "/?.lua;" .. package.path
+local lib = require("lib")
+local L, log, warn, die = lib.L, lib.log, lib.warn, lib.die
 
-# --- tozsamosc (ID_LIKE=fedora zostaje, zeby bootc / bootc-image-builder rozpoznaly baze)
-OSR=/usr/lib/os-release
-[[ -f "$OSR" ]] || die "brak $OSR"
-sed -i -e '/^NAME=/d' -e '/^PRETTY_NAME=/d' -e '/^ID=/d' -e '/^ID_LIKE=/d' -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' \
-       -e '/^HOME_URL=/d' -e '/^BUILD_ID=/d' -e '/^LEGENDARYOS_/d' "$OSR"
-FED_ID="$(. "$OSR"; echo "${VERSION_ID:-}")"
-cat >> "$OSR" <<EOT
-NAME="LegendaryOS"
-PRETTY_NAME="LegendaryOS ($EDITION, $BRANCH)"
-ID=legendaryos
-ID_LIKE="fedora"
-VARIANT="$EDITION"
-VARIANT_ID="$EDITION-$BRANCH"
-HOME_URL="https://github.com/LegendaryOS-Linux-System"
-BUILD_ID="$BUILD_ID"
-LEGENDARYOS_EDITION="$EDITION"
-LEGENDARYOS_BRANCH="$BRANCH"
-LEGENDARYOS_FEDORA_BASE="$FED_ID"
-EOT
-log "os-release: LegendaryOS ($EDITION, $BRANCH), baza Fedora $FED_ID"
+L.main(function(args)
+  local EDITION, BRANCH = args[1], args[2]
+  if not (EDITION and BRANCH) then die("uzycie: finalize.lua <edycja> <galaz>") end
+  local BUILD_ID = L.env.get("BUILD_ID", "local")
+  local cfg = lib.config()
+  local sys, ed = cfg.system, lib.edition(cfg, EDITION)
 
-# --- uslugi
-enable() { systemctl enable "$@" || warn "nie udalo sie wlaczyc: $*"; }
-enable legendaryos-firstboot.service
-case "$EDITION" in
-    for-desktops)
-        enable NetworkManager.service firewalld.service chronyd.service sddm.service
-        systemctl enable bluetooth.service 2>/dev/null || true
-        systemctl set-default graphical.target
-        ;;
-    for-servers)
-        enable NetworkManager.service firewalld.service chronyd.service sshd.service
-        systemctl enable cockpit.socket 2>/dev/null || true
-        systemctl set-default multi-user.target
-        ;;
-    for-phones)
-        enable NetworkManager.service ModemManager.service chronyd.service sddm.service
-        systemctl enable bluetooth.service 2>/dev/null || true
-        systemctl set-default graphical.target
-        # Telefon nie ma instalatora, ktory zapisalby firstboot.lua - dajemy konto startowe z haslem wygasajacym od razu.
-        if ! id legendary >/dev/null 2>&1; then
-            useradd -m -s /bin/bash -G wheel legendary
-            echo 'legendary:legendary' | chpasswd
-            chage -d 0 legendary
-            log "konto startowe: legendary / legendary (system zazada zmiany hasla przy pierwszym logowaniu)"
-        fi
-        ;;
-esac
+  -- ------------------------------------------------------------------------- tozsamosc
+  -- ID_LIKE=fedora zostaje, zeby bootc / bootc-image-builder rozpoznaly baze. VERSION / VERSION_ID zostaja
+  -- Fedory (bootc-image-builder dobiera po nich definicje dystrybucji) - wersja LegendaryOS idzie do LEGENDARYOS_*.
+  local OSR = "/usr/lib/os-release"
+  if not L.fs.is_file(OSR) then die("brak %s", OSR) end
 
-# --- cache'e (tylko gdy dany komponent jest w obrazie)
-[[ -d /usr/share/fonts/pxde ]] && fc-cache -f /usr/share/fonts >/dev/null 2>&1 || true
-[[ -d /usr/share/icons/hicolor ]] && command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
-command -v update-desktop-database >/dev/null && update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+  local drop = { "NAME", "PRETTY_NAME", "ID", "ID_LIKE", "VARIANT", "VARIANT_ID", "HOME_URL", "BUILD_ID", "VERSION_CODENAME" }
+  local kept, fed_id = {}, ""
+  for _, line in ipairs(L.fs.read_lines(OSR)) do
+    local key, val = line:match("^([A-Z_]+)=(.*)$")
+    local skip = false
+    if key then
+      if key == "VERSION_ID" then fed_id = val:gsub('^"(.*)"$', "%1") end
+      if key:match("^LEGENDARYOS_") then skip = true end
+      for _, d in ipairs(drop) do if key == d then skip = true end end
+    end
+    if not skip then kept[#kept + 1] = line end
+  end
 
-# --- kontrole: to ma byc w obrazie / tego ma nie byc
-if [[ "$EDITION" == "for-desktops" ]]; then
-    command -v wezterm >/dev/null || die "brak wezterm w obrazie"
-    [[ -d /usr/share/plasma/look-and-feel/org.legendaryos.pxde ]] || die "brak PxDE w obrazie (galaz $BRANCH)"
-    [[ -d /usr/share/sddm/themes/PxDE ]] || warn "brak motywu SDDM PxDE"
-fi
-command -v lua5.5 >/dev/null || die "brak lua5.5 w obrazie"
-lua5.5 -e 'assert(require("legendaryos"), "std-legendaryos")' || die "std-legendaryos nie laduje sie pod lua5.5"
-for p in dolphin konsole; do rpm -q "$p" >/dev/null 2>&1 && warn "w obrazie jest $p (powinien byc zastapiony przez aplikacje LegendaryOS)"; done
+  local full = lib.fmt(sys.version_format or "{version}+{build}", {
+    version = sys.version, release = sys.release, codename = sys.codename, build = BUILD_ID,
+  })
+  local function v(s) return '"' .. tostring(s):gsub('(["\\$`])', "\\%1") .. '"' end
+  local add = {
+    "NAME=" .. v(sys.name),
+    "PRETTY_NAME=" .. v(("%s %s (%s) - %s, %s"):format(sys.name, sys.version, sys.codename, EDITION, BRANCH)),
+    "ID=" .. sys.id,
+    'ID_LIKE="fedora"',
+    "VARIANT=" .. v(EDITION),
+    "VARIANT_ID=" .. v(EDITION .. "-" .. BRANCH),
+    "VERSION_CODENAME=" .. sys.codename,
+    "HOME_URL=" .. v(sys.home_url),
+    "BUILD_ID=" .. v(BUILD_ID),
+    "LEGENDARYOS_VERSION=" .. v(sys.version),
+    "LEGENDARYOS_FULL_VERSION=" .. v(full),
+    "LEGENDARYOS_RELEASE=" .. v(sys.release),
+    "LEGENDARYOS_CODENAME=" .. v(sys.codename),
+    "LEGENDARYOS_NUMBERING=" .. v(sys.numbering),
+    "LEGENDARYOS_EDITION=" .. v(EDITION),
+    "LEGENDARYOS_BRANCH=" .. v(BRANCH),
+    "LEGENDARYOS_FEDORA_BASE=" .. v(fed_id),
+  }
+  for _, l in ipairs(add) do kept[#kept + 1] = l end
+  L.fs.write(OSR, table.concat(kept, "\n") .. "\n")
+  log("os-release: %s %s (%s), %s/%s, baza Fedora %s", sys.name, sys.version, sys.release, EDITION, BRANCH, fed_id)
 
-# --- sprzatanie
-dnf clean all || true
-rm -rf /var/cache/* /var/log/* /var/tmp/* /tmp/* 2>/dev/null || true
-log "finalize: gotowe"
+  -- ------------------------------------------------------------------------- uslugi
+  local function enable(...)
+    local cmd = { "systemctl", "enable", ... }
+    if not lib.try_run(cmd) then warn("nie udalo sie wlaczyc: %s", table.concat({ ... }, " ")) end
+  end
+  enable("legendaryos-firstboot.service")
+  for _, unit in ipairs(ed.services.enable or {}) do enable(unit) end
+  for _, unit in ipairs(ed.services.try_enable or {}) do
+    lib.try_run({ "systemctl", "enable", unit }, { quiet = true })
+  end
+  if ed.services.default_target then L.run({ "systemctl", "set-default", ed.services.default_target }) end
+
+  local bu = ed.bootstrap_user
+  if bu and not lib.try_run({ "id", bu.name }, { quiet = true }) then
+    L.run({ "useradd", "-m", "-s", bu.shell or "/bin/bash", "-G", bu.groups or "wheel", bu.name })
+    L.run({ "chpasswd" }, { input = bu.name .. ":" .. bu.password .. "\n" })      -- haslo przez stdin, nie przez argv
+    L.run({ "chage", "-d", "0", bu.name })
+    log("konto startowe: %s / %s (system zazada zmiany hasla przy pierwszym logowaniu)", bu.name, bu.password)
+  end
+
+  -- ------------------------------------------------------------------------- cache'e (tylko gdy dany komponent jest w obrazie)
+  if L.fs.is_dir("/usr/share/fonts/pxde") then lib.try_run({ "fc-cache", "-f", "/usr/share/fonts" }, { quiet = true }) end
+  if L.fs.is_dir("/usr/share/icons/hicolor") and lib.have("gtk-update-icon-cache") then
+    lib.try_run({ "gtk-update-icon-cache", "-f", "-t", "/usr/share/icons/hicolor" }, { quiet = true })
+  end
+  if lib.have("update-desktop-database") then
+    lib.try_run({ "update-desktop-database", "/usr/share/applications" }, { quiet = true })
+  end
+
+  -- ------------------------------------------------------------------------- kontrole: to ma byc w obrazie / tego ma nie byc
+  for _, cmd in ipairs(ed.require_commands or {}) do
+    if not lib.have(cmd) then die("brak %s w obrazie", cmd) end
+  end
+  for _, p in ipairs(ed.require_paths or {}) do
+    if not L.fs.exists(p) then die("brak %s w obrazie (edycja %s, galaz %s)", p, EDITION, BRANCH) end
+  end
+  for _, p in ipairs(ed.warn_paths or {}) do
+    if not L.fs.exists(p) then warn("brak %s", p) end
+  end
+  if not lib.have("lua5.5") then die("brak lua5.5 w obrazie") end
+  log("std-legendaryos %s laduje sie pod %s", L._VERSION, _VERSION)
+  for _, p in ipairs({ "dolphin", "konsole" }) do
+    if lib.rpm_installed(p) then warn("w obrazie jest %s (powinien byc zastapiony przez aplikacje LegendaryOS)", p) end
+  end
+
+  -- ------------------------------------------------------------------------- sprzatanie
+  lib.try_run({ "dnf", "clean", "all" })
+  for _, dir in ipairs({ "/var/cache", "/var/log", "/var/tmp", "/tmp" }) do
+    if L.fs.is_dir(dir) then
+      for _, p in ipairs(L.fs.ls(dir, { all = true, full = true })) do pcall(L.fs.rm_rf, p) end
+    end
+  end
+  log("finalize: gotowe")
+  return 0
+end)
