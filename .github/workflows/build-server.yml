@@ -186,7 +186,7 @@ jobs:
   disk-image:
     name: Obraz dysku (${{ matrix.branch }})
     needs: [plan, image]
-    if: ${{ !cancelled() && inputs.build_iso && needs.plan.outputs.push == 'true' }}
+    if: ${{ !cancelled() && needs.image.result == 'success' && inputs.build_iso && needs.plan.outputs.push == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     strategy:
