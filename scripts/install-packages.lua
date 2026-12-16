@@ -32,10 +32,9 @@ L.main(function(args)
   local excl = "--exclude=" .. table.concat(exclude, ",")
 
   local function dnf_install(list, skip_unavailable)
-    local cmd = { "dnf", "-y" }
+    -- dnf5: --skip-unavailable to opcja polecenia "install", musi stac PO nim (przed nim: "Unknown argument").
+    local cmd = { "dnf", "-y", excl, "install" }
     if skip_unavailable then cmd[#cmd + 1] = "--skip-unavailable" end
-    cmd[#cmd + 1] = excl
-    cmd[#cmd + 1] = "install"
     for _, p in ipairs(list) do cmd[#cmd + 1] = p end
     L.run(cmd)
   end
