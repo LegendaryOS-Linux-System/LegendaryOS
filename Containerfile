@@ -58,6 +58,9 @@ COPY --from=components /out/ /
 COPY rootfs/common/ /
 COPY rootfs/bootc/ /
 
+# zsh + Oh My Zsh (konfiguracja jak w HackerOS) - zamiast basha
+RUN lua5.5 /tmp/legendaryos/scripts/install-zsh.lua
+
 RUN BUILD_ID="${BUILD_ID}" lua5.5 /tmp/legendaryos/scripts/finalize.lua "${EDITION}" "${BRANCH}" \
     && rm -rf /tmp/legendaryos
 
