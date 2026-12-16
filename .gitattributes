@@ -1,0 +1,11 @@
+*.desktop linguist-detectable=true
+*.desktop linguist-documentation=false
+*.desktop linguist-language=INI
+
+*.txt linguist-detectable=true
+*.txt linguist-documentation=false
+*.txt linguist-language=TEXT
+
+*.yml linguist-detectable=true
+*.yml linguist-documentation=false
+*.yml linguist-language=YAML
