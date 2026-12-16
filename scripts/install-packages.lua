@@ -1,49 +1,67 @@
-#!/usr/bin/env bash
-# Instaluje pakiety RPM dla edycji/galezi z packages/*.txt.
-#   install-packages.sh <for-desktops|for-servers|for-phones> <classic|blue-environment>
-set -euo pipefail
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "$HERE/lib.sh"
-EDITION="${1:?edycja}"; BRANCH="${2:?galaz}"
-P="$(dirname "$HERE")/packages"
+#!/usr/bin/env lua5.5
+-- Instaluje pakiety RPM dla edycji/galezi z packages/*.txt. Listy, wykluczenia i powloka zastepcza: config.yml.
+--   install-packages.lua <for-desktops|for-servers|for-phones> <classic|blue-environment>
+local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
+package.path = HERE .. "/?.lua;" .. package.path
+local lib = require("lib")
+local L, log, warn, die = lib.L, lib.log, lib.warn, lib.die
 
-case "$EDITION" in
-    for-desktops) lists=(common "desktop-$BRANCH") ;;
-    for-servers)  lists=(common server) ;;
-    for-phones)   lists=("phone-$BRANCH") ;;
-    *) die "nieznana edycja: $EDITION" ;;
-esac
+L.main(function(args)
+  local EDITION, BRANCH = args[1], args[2]
+  if not (EDITION and BRANCH) then die("uzycie: install-packages.lua <edycja> <galaz>") end
+  local cfg = lib.config()
+  local ed = lib.edition(cfg, EDITION)
+  local pkgdir = lib.ROOT .. "/packages"
 
-req=(); opt=()
-for l in "${lists[@]}"; do
-    f="$P/$l.txt"
-    [[ -f "$f" ]] || die "brak listy pakietow packages/$l.txt - galaz '$BRANCH' dla edycji '$EDITION' nie jest jeszcze skonfigurowana"
-    while read -r pkg; do
-        case "$pkg" in \?*) opt+=("${pkg#\?}") ;; *) req+=("$pkg") ;; esac
-    done < <(strip_list "$f")
-done
+  local req, opt = {}, {}
+  for _, tmpl in ipairs(ed.package_lists or {}) do
+    local name = lib.fmt(tmpl, { branch = BRANCH })
+    local f = ("%s/%s.txt"):format(pkgdir, name)
+    if not L.fs.is_file(f) then
+      die("brak listy pakietow packages/%s.txt - galaz '%s' dla edycji '%s' nie jest jeszcze skonfigurowana", name, BRANCH, EDITION)
+    end
+    for _, pkg in ipairs(lib.strip_list(f)) do
+      if pkg:sub(1, 1) == "?" then opt[#opt + 1] = pkg:sub(2) else req[#req + 1] = pkg end
+    end
+  end
 
-# Zastepowane przez aplikacje LegendaryOS - nie moga wpasc do obrazu nawet jako zaleznosc opcjonalna.
-EXCLUDE="dolphin,konsole,kate,kwrite,plasma-systemmonitor,ksysguard,plasma-login-manager"
-[[ "$EDITION" == "for-phones" ]] && EXCLUDE="$EXCLUDE,kernel,kernel-core,kernel-modules,kernel-modules-core,kernel-modules-extra"
+  -- Zastepowane przez aplikacje LegendaryOS - nie moga wpasc do obrazu nawet jako zaleznosc opcjonalna.
+  local exclude = {}
+  for _, p in ipairs(cfg.packages.exclude or {}) do exclude[#exclude + 1] = p end
+  for _, p in ipairs(ed.extra_exclude or {}) do exclude[#exclude + 1] = p end
+  local excl = "--exclude=" .. table.concat(exclude, ",")
 
-log "pakiety wymagane (${#req[@]}): ${req[*]}"
-dnf -y --exclude="$EXCLUDE" install "${req[@]}"
-if ((${#opt[@]})); then
-    log "pakiety opcjonalne (${#opt[@]}): ${opt[*]}"
-    dnf -y --skip-unavailable --exclude="$EXCLUDE" install "${opt[@]}"
-fi
+  local function dnf_install(list, skip_unavailable)
+    local cmd = { "dnf", "-y" }
+    if skip_unavailable then cmd[#cmd + 1] = "--skip-unavailable" end
+    cmd[#cmd + 1] = excl
+    cmd[#cmd + 1] = "install"
+    for _, p in ipairs(list) do cmd[#cmd + 1] = p end
+    L.run(cmd)
+  end
 
-# Telefon: bez plasma-mobile uzywamy zwyklego Plasma Desktop, zeby obraz mial jakas powloke.
-if [[ "$EDITION" == "for-phones" ]] && ! rpm -q plasma-mobile >/dev/null 2>&1; then
-    warn "plasma-mobile nie ma w repozytoriach - instaluje plasma-desktop jako powloke zastepcza"
-    dnf -y --exclude="$EXCLUDE" install plasma-desktop plasma-workspace plasma-systemsettings
-fi
+  log("pakiety wymagane (%d): %s", #req, table.concat(req, " "))
+  dnf_install(req, false)
+  if #opt > 0 then
+    log("pakiety opcjonalne (%d): %s", #opt, table.concat(opt, " "))
+    dnf_install(opt, true)
+  end
 
-# Obraz desktopowy: terminal to WezTerm (z Copr), konfiguracja przychodzi z LegendaryOS-Terminal.
-[[ "$EDITION" == "for-desktops" ]] && "$HERE/install-wezterm.sh"
+  -- Telefon: bez plasma-mobile uzywamy zwyklego Plasma Desktop, zeby obraz mial jakas powloke.
+  if EDITION == "for-phones" and not lib.rpm_installed("plasma-mobile") then
+    warn("plasma-mobile nie ma w repozytoriach - instaluje plasma-desktop jako powloke zastepcza")
+    dnf_install(cfg.packages.phone_fallback_shell, false)
+  end
 
-for p in ${EXCLUDE//,/ }; do
-    rpm -q "$p" >/dev/null 2>&1 && warn "pakiet $p jest w obrazie (jako zaleznosc?) - sprawdz, co go wciaga: dnf repoquery --installed --whatrequires $p"
-done
-exit 0
+  -- Obraz desktopowy: terminal to WezTerm (z Copr), konfiguracja przychodzi z LegendaryOS-Terminal.
+  if EDITION == "for-desktops" then
+    L.run({ arg[-1] or "lua5.5", HERE .. "/install-wezterm.lua" })
+  end
+
+  for _, p in ipairs(exclude) do
+    if lib.rpm_installed(p) then
+      warn("pakiet %s jest w obrazie (jako zaleznosc?) - sprawdz, co go wciaga: dnf repoquery --installed --whatrequires %s", p, p)
+    end
+  end
+  return 0
+end)
