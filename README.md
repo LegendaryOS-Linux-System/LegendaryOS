@@ -56,7 +56,7 @@ Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`
 
 ## Konfiguracja repozytorium (GitHub)
 - **Settings → Actions → Workflow permissions**: *Read and write*. Pierwsze wypchnięcie tworzy pakiet w ghcr jako prywatny – ustaw go na **public**, żeby Installer mógł go pobrać.
-- Zmienne (opcjonalne): `LEGENDARYOS_REGISTRY` (inny rejestr, np. `ghcr.io/legendaryos`), `REGISTRY_USER` + sekret `REGISTRY_TOKEN` (PAT do cudzej przestrzeni nazw), `PHONE_RUNNER`, `ZZC_URL` / `ZSI_URL` (kompilator Z# potrzebny do zbudowania `legendary`; bez nich `legendary` jest pomijany).
+- Zmienne (opcjonalne): `LEGENDARYOS_REGISTRY` (inny rejestr, np. `ghcr.io/legendaryos`), `REGISTRY_USER` + sekret `LEGENDARYOS_TOKEN` (PAT używany do logowania do rejestru i wypychania obrazów; bez niego workflowy używają `GITHUB_TOKEN`), `PHONE_RUNNER`, `ZZC_URL` / `ZSI_URL` (kompilator Z# potrzebny do zbudowania `legendary`; bez nich `legendary` jest pomijany).
 - Ręczne uruchomienie (*Run workflow*): wybór galęzi, wersji Fedory, `build_iso` (bootc-image-builder: ISO/qcow2/raw…), `build_gsi` (telefon).
 
 ## Znane ograniczenia
