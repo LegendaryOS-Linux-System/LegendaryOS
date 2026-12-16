@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=LegendaryOS Builder
+GenericName=Budowanie obrazow
+Comment=Buduje obrazy ISO / QCOW2 / RAW i GSI LegendaryOS (narzedzie wiersza polecen)
+Exec=bash -c "legendaryos-builder help; exec bash"
+Icon=utilities-terminal
+Categories=System;Utility;
+StartupNotify=false
+Terminal=true
