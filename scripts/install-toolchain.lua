@@ -1,32 +1,61 @@
-#!/usr/bin/env bash
-# Instaluje toolchain H# (h#/hsharp, bit, hackerc) + biblioteke standardowa H#.
-# Ten sam przeplyw co w workflow LegendaryOS-Builder. Uzywane tylko w etapie "toolchain" (nie trafia do obrazu).
-set -euo pipefail
-. "$(dirname "$0")/lib.sh"
+#!/usr/bin/env lua5.5
+-- Instaluje toolchain H# (h#/hsharp, bit, hackerc) + biblioteke standardowa H#. Lista narzedzi i wersje: config.yml (toolchain).
+-- Ten sam przeplyw co w workflow LegendaryOS-Builder. Uzywane tylko w etapie "toolchain" (nie trafia do obrazu).
+-- Z# (potrzebny tylko dla `legendary`): adresy podaje wlasciciel repozytorium w ZZC_URL / ZSI_URL.
+local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
+package.path = HERE .. "/?.lua;" .. package.path
+local lib = require("lib")
+local L, log, warn, die = lib.L, lib.log, lib.warn, lib.die
 
-GH=https://github.com/HackerOS-Linux-System
-dl() { curl -fsSL --retry 3 --retry-delay 2 -o "$2" "$1" || die "nie udalo sie pobrac $1"; }
+L.main(function()
+  local cfg = lib.config()
+  local tc = cfg.toolchain
+  local org = tc.hackeros_org
 
-log "pobieram h#, bit, hackerc (releases/latest)"
-dl "$GH/H-Sharp/releases/latest/download/hsharp"      /tmp/hsharp
-dl "$GH/bit/releases/latest/download/bit"             /tmp/bit
-dl "$GH/HackerScript/releases/latest/download/hackerc" /tmp/hackerc
-install -m 0755 /tmp/hsharp  /usr/local/bin/hsharp
-ln -sf /usr/local/bin/hsharp "/usr/local/bin/h#"
-install -m 0755 /tmp/bit     /usr/local/bin/bit
-install -m 0755 /tmp/hackerc /usr/local/bin/hackerc
-rm -f /tmp/hsharp /tmp/bit /tmp/hackerc
+  local function dl(url, dest)
+    local ok, err = pcall(L.http.download, url, dest, { retries = 3, retry_delay = 2 })
+    if not ok then die("nie udalo sie pobrac %s: %s", url, L.errors.format(err)) end
+  end
 
-log "biblioteka standardowa H# -> /usr/lib/HackerOS/H#/std"
-git clone --depth 1 "$GH/H-Sharp.git" /tmp/H-Sharp
-mkdir -p "/usr/lib/HackerOS/H#"
-cp -a /tmp/H-Sharp/std "/usr/lib/HackerOS/H#/std"
-rm -rf /tmp/H-Sharp
+  log("pobieram %s", (function()
+    local names = {}
+    for _, t in ipairs(tc.tools) do names[#names + 1] = ("%s (%s)"):format(t.name, t.version or "latest") end
+    return table.concat(names, ", ")
+  end)())
 
-hsharp --version || true
-bit --version    || true
-hackerc --version || true
+  L.fs.with_tempdir(function(tmp)
+    for _, t in ipairs(tc.tools) do
+      local v = t.version or "latest"
+      local url = v == "latest"
+        and ("%s/%s/releases/latest/download/%s"):format(org, t.repo, t.asset)
+        or  ("%s/%s/releases/download/%s/%s"):format(org, t.repo, v, t.asset)
+      local tmpfile = tmp .. "/" .. t.asset
+      dl(url, tmpfile)
+      lib.install(tmpfile, "/usr/local/bin/" .. t.install_as, "755")
+      for _, alias in ipairs(t.aliases or {}) do
+        local link = "/usr/local/bin/" .. alias
+        L.fs.rm_f(link)
+        L.fs.symlink("/usr/local/bin/" .. t.install_as, link)
+      end
+    end
 
-# Z# (potrzebny tylko dla `legendary`): adresy podaje wlasciciel repozytorium - nic nie pobieramy "z automatu".
-if [[ -n "${ZZC_URL:-}" ]]; then dl "$ZZC_URL" /usr/local/bin/zzc && chmod 0755 /usr/local/bin/zzc && log "zzc zainstalowany"; fi
-if [[ -n "${ZSI_URL:-}" ]]; then dl "$ZSI_URL" /usr/local/bin/zsi && chmod 0755 /usr/local/bin/zsi && log "zsi zainstalowany"; fi
+    local hs = tc.hsharp_std
+    log("biblioteka standardowa H# -> %s", hs.target)
+    L.run({ "git", "clone", "--quiet", "--depth", "1", ("%s/%s.git"):format(org, hs.repo), tmp .. "/H-Sharp" })
+    L.fs.mkdir_p(L.path.dirname(hs.target))
+    L.fs.rm_rf(hs.target)
+    L.fs.cp_r(tmp .. "/H-Sharp/" .. hs.dir, hs.target)
+  end)
+
+  for _, t in ipairs(tc.tools) do
+    lib.try_run({ t.install_as, "--version" })        -- tylko informacyjnie
+  end
+
+  if L.env.get("ZZC_URL", "") ~= "" then
+    dl(L.env.get("ZZC_URL"), "/usr/local/bin/zzc"); L.fs.chmod("/usr/local/bin/zzc", "755"); log("zzc zainstalowany")
+  end
+  if L.env.get("ZSI_URL", "") ~= "" then
+    dl(L.env.get("ZSI_URL"), "/usr/local/bin/zsi"); L.fs.chmod("/usr/local/bin/zsi", "755"); log("zsi zainstalowany")
+  end
+  return 0
+end)
