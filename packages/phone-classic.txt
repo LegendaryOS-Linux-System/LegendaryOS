@@ -12,7 +12,8 @@ openssl
 curl
 git
 nano
-bash-completion
+zsh
+util-linux-user
 NetworkManager
 NetworkManager-wwan
 ModemManager
