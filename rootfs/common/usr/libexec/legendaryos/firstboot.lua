@@ -127,7 +127,7 @@ if cfg.user then step("konto " .. cfg.user, function()
   local exists = (not DRY) and os.execute("id -u " .. q(cfg.user) .. " >/dev/null 2>&1") == true
   if not exists then
     local groups = cfg.admin and " -G wheel" or ""
-    if not sh("useradd -m -s /bin/bash" .. groups .. " " .. q(cfg.user)) then error("useradd nie powiodl sie") end
+    if not sh("useradd -m -s /bin/zsh" .. groups .. " " .. q(cfg.user)) then error("useradd nie powiodl sie") end
   elseif cfg.admin then
     sh("usermod -aG wheel " .. q(cfg.user))
   end
