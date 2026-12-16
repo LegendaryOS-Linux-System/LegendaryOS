@@ -213,11 +213,11 @@ components:
 
   - name: LegendaryOS-Builder
     title: LegendaryOS Builder
-    version: "0.0.1"
+    version: "0.1.0"
     release: preview
     numbering: semver
     url: https://github.com/LegendaryOS-Linux-System/LegendaryOS-Builder.git
-    ref: "https://github.com/LegendaryOS-Linux-System/LegendaryOS-Builder/releases/download/v0.0.1/legendaryos-builder"
+    ref: ""                         # galaz/tag/commit do git clone (NIE adres pliku - to lamalo klonowanie)
     binary: legendaryos-builder
     editions: [for-desktops, for-servers]
     branches: "*"
