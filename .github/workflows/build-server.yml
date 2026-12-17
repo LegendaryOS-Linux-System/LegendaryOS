@@ -1,9 +1,10 @@
 name: Build server
 
-# LegendaryOS for-servers (Fedora atomic / bootc, bez srodowiska graficznego) -> ghcr.io/<wlasciciel>/legendaryos-for-servers:<galaz>
+# LegendaryOS for-servers (Fedora atomic / bootc, bez srodowiska graficznego) -> ghcr.io/<wlasciciel>/legendaryos-for-servers:latest
 # Zawartosc: std-legendaryos (Lua 5.5), legendary (CLI), LegendaryOS Builder, cockpit/podman/firewalld.
-# Galezie classic i blue-environment roznia sie tylko etykieta - serwer nie ma srodowiska graficznego, a instalator
-# i LegendaryOS-Builder oczekuja obu tagow, wiec domyslnie budujemy oba.
+# Serwer nie ma srodowiska graficznego, wiec nie ma galezi classic / blue-environment: powstaje JEDEN obraz
+# (tagi: latest, YYYYMMDD, <sha>). Tagi classic i blue-environment to tylko aliasy tego samego obrazu (bez drugiej budowy),
+# zostawione dla starszych wersji Instalatora; usun je ustawiajac COMPAT_TAGS na pusty napis.
 # Reczne uruchomienie (Actions -> Build server -> Run workflow) pozwala dodatkowo zrobic ISO / QCOW2 / RAW / AMI...
 
 on:
@@ -30,11 +31,6 @@ on:
     - cron: "23 3 * * 1"          # co poniedzialek: swieze komponenty z GitHuba i aktualizacje Fedory
   workflow_dispatch:
     inputs:
-      branch:
-        description: Galaz
-        type: choice
-        options: [classic, blue-environment, all]
-        default: all
       fedora_version:
         description: Wersja Fedory (baza fedora-bootc)
         type: string
@@ -68,13 +64,14 @@ concurrency:
 env:
   EDITION: for-servers
   IMAGE_NAME: legendaryos-for-servers
+  BRANCH: none                                  # serwer nie ma galezi (config.yml: editions.for-servers.branchless)
+  COMPAT_TAGS: "classic blue-environment"       # aliasy tego samego obrazu dla starszego Instalatora; pusty = bez aliasow
 
 jobs:
   plan:
     name: Plan
     runs-on: ubuntu-24.04
     outputs:
-      branches: ${{ steps.p.outputs.branches }}
       fedora: ${{ steps.p.outputs.fedora }}
       push: ${{ steps.p.outputs.push }}
       registry: ${{ steps.p.outputs.registry }}
@@ -82,39 +79,27 @@ jobs:
       - id: p
         env:
           EVENT: ${{ github.event_name }}
-          IN_BRANCH: ${{ inputs.branch }}
           IN_FEDORA: ${{ inputs.fedora_version }}
           IN_PUSH: ${{ inputs.push }}
           REGISTRY_VAR: ${{ vars.LEGENDARYOS_REGISTRY }}
         run: |
           set -euo pipefail
-          case "${IN_BRANCH:-all}" in
-            classic)          branches='["classic"]' ;;
-            blue-environment) branches='["blue-environment"]' ;;
-            *)                branches='["classic","blue-environment"]' ;;
-          esac
           push=true
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "$IN_PUSH" = false ]; }; then push=false; fi
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           {
-            echo "branches=$branches"
             echo "fedora=${IN_FEDORA:-45}"
             echo "push=$push"
             echo "registry=${REGISTRY_VAR:-ghcr.io/$owner}"
           } >> "$GITHUB_OUTPUT"
 
   image:
-    name: Obraz (${{ matrix.branch }})
+    name: Obraz
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
     env:
       IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-servers
-      BRANCH: ${{ matrix.branch }}
       FEDORA: ${{ needs.plan.outputs.fedora }}
     steps:
       - uses: actions/checkout@v4
@@ -148,22 +133,23 @@ jobs:
             --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
             --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
             -f Containerfile \
-            -t "$IMAGE:$BRANCH" -t "$IMAGE:$BRANCH-$day" -t "$IMAGE:$BRANCH-${GITHUB_SHA::7}" \
+            -t "$IMAGE:latest" -t "$IMAGE:$day" -t "$IMAGE:${GITHUB_SHA::7}" \
             .
+          for alias in $COMPAT_TAGS; do sudo podman tag "$IMAGE:latest" "$IMAGE:$alias"; done
           sudo podman images
 
       - name: Podsumowanie (ktore komponenty weszly do obrazu)
         run: |
           {
-            echo "### ${EDITION} / ${BRANCH}"
+            echo "### ${EDITION}"
             echo
-            echo "Obraz: \`$IMAGE:$BRANCH\`"
+            echo "Obraz: \`$IMAGE:latest\`"
             echo
             echo "Komponenty z GitHuba (commit):"
-            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'for f in /usr/share/legendaryos/components.d/*; do . "$f"; echo "- $title $version ($release) @ $commit"; done' || true
+            sudo podman run --rm "$IMAGE:latest" sh -c 'for f in /usr/share/legendaryos/components.d/*; do . "$f"; echo "- $title $version ($release) @ $commit"; done' || true
             echo
             echo "Pominiete (puste / niegotowe repozytoria):"
-            sudo podman run --rm "$IMAGE:$BRANCH" sh -c 'sed "s/^/- /" /usr/share/legendaryos/skipped-components; true' || true
+            sudo podman run --rm "$IMAGE:latest" sh -c 'sed "s/^/- /" /usr/share/legendaryos/skipped-components; true' || true
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Zaloguj do rejestru
@@ -179,25 +165,22 @@ jobs:
         if: needs.plan.outputs.push == 'true'
         run: |
           set -euo pipefail
-          for t in "$BRANCH" "$BRANCH-$(date -u +%Y%m%d)" "$BRANCH-${GITHUB_SHA::7}"; do
+          for t in latest "$(date -u +%Y%m%d)" "${GITHUB_SHA::7}" $COMPAT_TAGS; do
             sudo podman push "$IMAGE:$t"
           done
 
   disk-image:
-    name: Obraz dysku (${{ matrix.branch }})
+    name: Obraz dysku
     needs: [plan, image]
     if: ${{ !cancelled() && needs.image.result == 'success' && inputs.build_iso && needs.plan.outputs.push == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
-    strategy:
-      fail-fast: false
-      matrix:
-        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
     env:
       IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-servers
-      BRANCH: ${{ matrix.branch }}
       TYPE: ${{ inputs.iso_type }}
     steps:
+      - uses: actions/checkout@v4      # potrzebny installer/anaconda.toml
+
       - name: Przygotuj miejsce i storage podmana
         run: |
           set -euo pipefail
@@ -214,35 +197,41 @@ jobs:
           set -euo pipefail
           host="${IMAGE%%/*}"
           printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
-          sudo podman pull "$IMAGE:$BRANCH"
+          sudo podman pull "$IMAGE:latest"
 
       # bootc-image-builder sklada nazwe dystrybucji z ID-VERSION_ID z os-release obrazu; musi to byc znana dystrybucja (fedora-45).
       - name: Sprawdz os-release obrazu (ID musi byc znany dla bootc-image-builder)
         run: |
           set -euo pipefail
-          distro="$(sudo podman run --rm "$IMAGE:$BRANCH" sh -c '. /usr/lib/os-release; echo "${ID}-${VERSION_ID}"')"
+          distro="$(sudo podman run --rm "$IMAGE:latest" sh -c '. /usr/lib/os-release; echo "${ID}-${VERSION_ID}"')"
           echo "dystrybucja widziana przez bootc-image-builder: $distro"
           case "$distro" in
             fedora-*|centos-*|rhel-*) ;;
             *) echo "::error::os-release ma ID-VERSION_ID=$distro - bootc-image-builder go nie zna. Ustaw system.id: fedora w config.yml"; exit 1 ;;
           esac
 
+      # Dla ISO z Anacondy dolaczamy installer/anaconda.toml: bez niego instalator nie ma ekranu tworzenia uzytkownika.
       - name: bootc-image-builder (to samo polecenie co LegendaryOS-Builder)
         run: |
           set -euo pipefail
           mkdir -p out
+          cfg=()
+          case "$TYPE" in
+            anaconda-iso|iso) cfg=(-v "$PWD/installer/anaconda.toml":/config.toml:ro) ;;
+          esac
           sudo podman run --rm --privileged --pull=newer \
             -v /mnt/containers/storage:/var/lib/containers/storage \
             -v "$PWD/out":/output \
+            "${cfg[@]}" \
             quay.io/centos-bootc/bootc-image-builder:latest \
-            --type "$TYPE" --target-arch amd64 --local "$IMAGE:$BRANCH"
+            --type "$TYPE" --target-arch amd64 --local "$IMAGE:latest"
           sudo chown -R "$(id -u):$(id -g)" out
           (cd out && find . -type f ! -name SHA256SUMS -print0 | xargs -0 sha256sum > SHA256SUMS)
           find out -type f -exec ls -lh {} +
 
       - uses: actions/upload-artifact@v4
         with:
-          name: legendaryos-for-servers-${{ matrix.branch }}-${{ inputs.iso_type }}
+          name: legendaryos-for-servers-${{ inputs.iso_type }}
           path: out/
           retention-days: 7
           if-no-files-found: error
