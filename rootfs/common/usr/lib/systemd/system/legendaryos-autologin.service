@@ -1,0 +1,18 @@
+[Unit]
+Description=LegendaryOS - autologowanie dla konta bez hasla (konto z instalatora Anaconda)
+Documentation=https://github.com/LegendaryOS-Linux-System/LegendaryOS
+# Tylko edycje z SDDM (serwer nie ma srodowiska graficznego) i tylko raz.
+ConditionPathExists=/usr/share/sddm
+ConditionPathExists=!/var/lib/legendaryos/autologin.done
+After=local-fs.target systemd-tmpfiles-setup.service legendaryos-firstboot.service
+# Przed ekranem logowania: konfiguracja SDDM musi byc gotowa, zanim SDDM wstanie.
+Before=display-manager.service systemd-user-sessions.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/lua5.5 /usr/libexec/legendaryos/autologin.lua
+RemainAfterExit=yes
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target
