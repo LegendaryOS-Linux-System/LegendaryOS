@@ -15,8 +15,9 @@ L.main(function(args)
   local sys, ed = cfg.system, lib.edition(cfg, EDITION)
 
   -- ------------------------------------------------------------------------- tozsamosc
-  -- ID_LIKE=fedora zostaje, zeby bootc / bootc-image-builder rozpoznaly baze. VERSION / VERSION_ID zostaja
-  -- Fedory (bootc-image-builder dobiera po nich definicje dystrybucji) - wersja LegendaryOS idzie do LEGENDARYOS_*.
+  -- bootc-image-builder sklada nazwe dystrybucji z ID + VERSION_ID (np. "fedora-45") i szuka jej w swoich definicjach.
+  -- Dlatego ID i VERSION_ID MUSZA zostac Fedory (system.id = fedora); tozsamosc LegendaryOS to NAME, PRETTY_NAME,
+  -- VARIANT_ID i LEGENDARYOS_* (w tym LEGENDARYOS_VERSION). Gdy system.id jest inne niz fedora, dopisujemy ID_LIKE=fedora.
   local OSR = "/usr/lib/os-release"
   if not L.fs.is_file(OSR) then die("brak %s", OSR) end
 
@@ -41,7 +42,6 @@ L.main(function(args)
     "NAME=" .. v(sys.name),
     "PRETTY_NAME=" .. v(("%s %s (%s) - %s, %s"):format(sys.name, sys.version, sys.codename, EDITION, BRANCH)),
     "ID=" .. sys.id,
-    'ID_LIKE="fedora"',
     "VARIANT=" .. v(EDITION),
     "VARIANT_ID=" .. v(EDITION .. "-" .. BRANCH),
     "VERSION_CODENAME=" .. sys.codename,
@@ -56,6 +56,10 @@ L.main(function(args)
     "LEGENDARYOS_BRANCH=" .. v(BRANCH),
     "LEGENDARYOS_FEDORA_BASE=" .. v(fed_id),
   }
+  if sys.id ~= "fedora" then
+    warn("system.id=%s: bootc-image-builder zna tylko fedora/centos/rhel i nie zbuduje ISO z takim ID", sys.id)
+    table.insert(add, 3, 'ID_LIKE="fedora"')
+  end
   for _, l in ipairs(add) do kept[#kept + 1] = l end
   L.fs.write(OSR, table.concat(kept, "\n") .. "\n")
   log("os-release: %s %s (%s), %s/%s, baza Fedora %s", sys.name, sys.version, sys.release, EDITION, BRANCH, fed_id)
@@ -107,7 +111,8 @@ L.main(function(args)
 
   -- ------------------------------------------------------------------------- sprzatanie
   lib.try_run({ "dnf", "clean", "all" })
-  for _, dir in ipairs({ "/var/cache", "/var/log", "/var/tmp", "/tmp" }) do
+  -- /run musi byc pusty w obrazie (bootc container lint: nonempty-run-tmp)
+  for _, dir in ipairs({ "/var/cache", "/var/log", "/var/tmp", "/tmp", "/run" }) do
     if L.fs.is_dir(dir) then
       for _, p in ipairs(L.fs.ls(dir, { all = true, full = true })) do pcall(L.fs.rm_rf, p) end
     end
