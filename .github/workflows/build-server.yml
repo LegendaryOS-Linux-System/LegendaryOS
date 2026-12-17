@@ -210,6 +210,8 @@ jobs:
             *) echo "::error::os-release ma ID-VERSION_ID=$distro - bootc-image-builder go nie zna. Ustaw system.id: fedora w config.yml"; exit 1 ;;
           esac
 
+      # storage podmana jest przeniesiony na /mnt (graphroot w /etc/containers/storage.conf); baza libpod zapisuje te sciezki,
+      # wiec w kontenerze storage.conf i katalog musza byc pod TA SAMA sciezka (inaczej: "database configuration mismatch")
       # Dla ISO z Anacondy dolaczamy installer/anaconda.toml: bez niego instalator nie ma ekranu tworzenia uzytkownika.
       - name: bootc-image-builder (to samo polecenie co LegendaryOS-Builder)
         run: |
@@ -220,6 +222,8 @@ jobs:
             anaconda-iso|iso) cfg=(-v "$PWD/installer/anaconda.toml":/config.toml:ro) ;;
           esac
           sudo podman run --rm --privileged --pull=newer \
+            -v /etc/containers/storage.conf:/etc/containers/storage.conf:ro \
+            -v /mnt/containers/storage:/mnt/containers/storage \
             -v /mnt/containers/storage:/var/lib/containers/storage \
             -v "$PWD/out":/output \
             "${cfg[@]}" \
