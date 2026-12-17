@@ -30,6 +30,7 @@ editions:
     warn_paths: [/usr/share/sddm/themes/PxDE]
   for-servers:
     image: legendaryos-servers
+    branchless: true                               # serwer nie ma srodowiska graficznego: jeden obraz, bez galezi classic/blue-environment
     package_lists: [common, server]
     services:
       enable: [NetworkManager.service, firewalld.service, chronyd.service, sshd.service]
