@@ -215,6 +215,17 @@ jobs:
           printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
           sudo podman pull "$IMAGE:$BRANCH"
 
+      # bootc-image-builder sklada nazwe dystrybucji z ID-VERSION_ID z os-release obrazu; musi to byc znana dystrybucja (fedora-45).
+      - name: Sprawdz os-release obrazu (ID musi byc znany dla bootc-image-builder)
+        run: |
+          set -euo pipefail
+          distro="$(sudo podman run --rm "$IMAGE:$BRANCH" sh -c '. /usr/lib/os-release; echo "${ID}-${VERSION_ID}"')"
+          echo "dystrybucja widziana przez bootc-image-builder: $distro"
+          case "$distro" in
+            fedora-*|centos-*|rhel-*) ;;
+            *) echo "::error::os-release ma ID-VERSION_ID=$distro - bootc-image-builder go nie zna. Ustaw system.id: fedora w config.yml"; exit 1 ;;
+          esac
+
       # storage podmana jest przeniesiony na /mnt (graphroot w /etc/containers/storage.conf); baza libpod zapisuje te sciezki,
       # wiec w kontenerze storage.conf i katalog musza byc pod TA SAMA sciezka (inaczej: "database configuration mismatch")
       - name: bootc-image-builder (to samo polecenie co LegendaryOS-Builder)
