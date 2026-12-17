@@ -5,10 +5,10 @@ Atomowy system oparty na Fedorze (bootc). Obrazy budują workflowy w `.github/wo
 | Workflow | Obraz | Zawartość |
 |---|---|---|
 | `build-desktop.yml` | `legendaryos-for-desktops:<galaz>` | KDE Plasma + **PxDE**, WezTerm + LegendaryOS Terminal, **LegendaryOS Files / Monitor / Editor / Installer / Media Writer / Builder**, `legendary`, **std-legendaryos** (Lua 5.5) |
-| `build-server.yml` | `legendaryos-for-servers:<galaz>` | bez GUI: std-legendaryos, `legendary`, LegendaryOS Builder, podman, cockpit |
+| `build-server.yml` | `legendaryos-for-servers:latest` | bez GUI: std-legendaryos, `legendary`, LegendaryOS Builder, podman, cockpit. **Jeden obraz** — serwer nie ma gałęzi `classic`/`blue-environment` |
 | `build-phone.yml` | `legendaryos-for-phones:<galaz>` (arm64) | Plasma Mobile + PxDE, std-legendaryos; opcjonalnie `system.img` + `vbmeta.img` (GSI) |
 
-Obrazy lądują w `ghcr.io/<właściciel-repo>/…` (dla organizacji: `ghcr.io/legendaryos-linux-system/…`). Tagi: `classic`, `classic-YYYYMMDD`, `classic-<sha>`.
+Obrazy lądują w `ghcr.io/<właściciel-repo>/…` (dla organizacji: `ghcr.io/legendaryos-linux-system/…`). Tagi desktopu: `classic`, `classic-YYYYMMDD`, `classic-<sha>`. Tagi serwera: `latest`, `YYYYMMDD`, `<sha>` (+ aliasy `classic` i `blue-environment` wskazujące na ten sam obraz, dla starszego Instalatora — `COMPAT_TAGS` w `build-server.yml`).
 
 ## Układ repo
 ```
@@ -17,7 +17,8 @@ Containerfile.phone      rootfs arm64 dla telefonów (nie bootc)
 config.yml               nazwa, wersja, wydanie i numeracja systemu + lista komponentów (wersje, ref, edycje) + toolchain
 packages/                listy RPM (linia z "?" = opcjonalna)
 scripts/                 skrypty budowy w Lua 5.5 + std-legendaryos: bootstrap Lua, toolchain H#, komponenty, pakiety, finalizacja
-rootfs/                  pliki systemowe: usługa pierwszego startu, konfiguracja bootc
+rootfs/                  pliki systemowe: usługi pierwszego startu i autologowania, konfiguracja bootc
+installer/               anaconda.toml - konfiguracja instalatora Anaconda dla ISO (tworzenie użytkownika, język, strefa czasowa)
 branding/applications/   wpisy menu (.desktop) aplikacji LegendaryOS - WYMAGANY katalog: Containerfile robi `COPY branding/`,
                          a build-component.lua instaluje <binarka>.desktop obok kazdej zbudowanej aplikacji
 ```
@@ -53,6 +54,16 @@ Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`
 
 ## Pierwszy start
 `LegendaryOS Installer` zapisuje `/var/lib/legendaryos/firstboot.lua`; usługa `legendaryos-firstboot.service` (`/usr/libexec/legendaryos/firstboot.lua`) ustawia hostname, locale, klawiaturę, strefę czasu, konto (z haszem hasła), sudo, SSH i autologin SDDM, po czym kasuje plik z haszem. Dane są walidowane, a plik wczytywany w pustym środowisku Lua.
+
+## Instalator Anaconda (ISO)
+`bootc-image-builder --type anaconda-iso` włącza w Anacondzie domyślnie tylko moduły Network, Payloads i Storage, więc instalator
+nie miał ekranu tworzenia użytkownika. `installer/anaconda.toml` włącza moduły **Users**, **Localization** i **Timezone**;
+montują go jako `/config.toml` oba workflowy (`build_iso`) i LegendaryOS-Builder. Nie dodawaj tam `[customizations.installer.kickstart]` —
+kickstart nie łączy się z pozostałymi ustawieniami instalatora.
+
+**Autologowanie:** Anaconda nie ma opcji „autologowanie”, ale ma „Wymagaj hasła do tego konta”. `legendaryos-autologin.service`
+(`/usr/libexec/legendaryos/autologin.lua`, raz, przy pierwszym starcie) ustawia autologin SDDM dla zwykłego konta **bez hasła**
+(puste pole hasła w `/etc/shadow`); konto z hasłem dostaje zwykły ekran logowania. Edycja serwerowa (bez SDDM) pomija ten krok.
 
 ## Konfiguracja repozytorium (GitHub)
 - **Settings → Actions → Workflow permissions**: *Read and write*. Pierwsze wypchnięcie tworzy pakiet w ghcr jako prywatny – ustaw go na **public**, żeby Installer mógł go pobrać.
