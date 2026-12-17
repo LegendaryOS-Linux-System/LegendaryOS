@@ -56,10 +56,11 @@ Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`
 `LegendaryOS Installer` zapisuje `/var/lib/legendaryos/firstboot.lua`; usługa `legendaryos-firstboot.service` (`/usr/libexec/legendaryos/firstboot.lua`) ustawia hostname, locale, klawiaturę, strefę czasu, konto (z haszem hasła), sudo, SSH i autologin SDDM, po czym kasuje plik z haszem. Dane są walidowane, a plik wczytywany w pustym środowisku Lua.
 
 ## Instalator Anaconda (ISO)
-`bootc-image-builder --type anaconda-iso` włącza w Anacondzie domyślnie tylko moduły Network, Payloads i Storage, więc instalator
-nie miał ekranu tworzenia użytkownika. `installer/anaconda.toml` włącza moduły **Users**, **Localization** i **Timezone**;
-montują go jako `/config.toml` oba workflowy (`build_iso`) i LegendaryOS-Builder. Nie dodawaj tam `[customizations.installer.kickstart]` —
-kickstart nie łączy się z pozostałymi ustawieniami instalatora.
+Domyślnie `bootc-image-builder --type anaconda-iso` robi instalator **bezobsługowy**: instaluje na pierwszy dysk, o nic nie pyta
+i nie tworzy konta (root zablokowany), więc po instalacji nie ma jak się zalogować. `installer/anaconda.toml` robi z niego instalator
+**interaktywny**: własny kickstart bez partycjonowania i użytkownika (Anaconda pyta o dysk, język, klawiaturę, strefę, użytkownika
+i hasło; `ostreecontainer` dopisuje sam bootc-image-builder) oraz moduły **Users**, **Localization** i **Timezone**.
+Montują go jako `/config.toml` oba workflowy (`build_iso`) i LegendaryOS-Builder. Konto domyślne istnieje tylko w obrazie telefonu.
 
 **Autologowanie:** Anaconda nie ma opcji „autologowanie”, ale ma „Wymagaj hasła do tego konta”. `legendaryos-autologin.service`
 (`/usr/libexec/legendaryos/autologin.lua`, raz, przy pierwszym starcie) ustawia autologin SDDM dla zwykłego konta **bez hasła**
