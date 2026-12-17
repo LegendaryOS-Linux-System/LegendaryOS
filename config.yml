@@ -1,6 +1,9 @@
 system:
   name: LegendaryOS                 # NAME w os-release
-  id: legendaryos                   # ID w os-release (ID_LIKE=fedora zostaje)
+  # UWAGA: musi zostac "fedora". bootc-image-builder sklada nazwe dystrybucji z ID + VERSION_ID (np. "fedora-45");
+  # przy ID=legendaryos szukal "legendaryos-45" i padal: "requested repository not found: for distribution legendaryos-45".
+  # Tozsamosc LegendaryOS niosa NAME, PRETTY_NAME, VARIANT_ID i LEGENDARYOS_* w os-release.
+  id: fedora                        # ID w os-release
   version: "2026.12"                  # VERSION_ID
   release: preview                  # nazwa wydania: preview | beta | stable | lts
   codename: Genesis                 # VERSION_CODENAME  (TODO: wpisz wlasna nazwe kodowa)
