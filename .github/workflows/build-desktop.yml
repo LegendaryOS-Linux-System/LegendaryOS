@@ -215,11 +215,15 @@ jobs:
           printf '%s' "$REG_TOKEN" | sudo podman login "$host" -u "$REG_USER" --password-stdin
           sudo podman pull "$IMAGE:$BRANCH"
 
+      # storage podmana jest przeniesiony na /mnt (graphroot w /etc/containers/storage.conf); baza libpod zapisuje te sciezki,
+      # wiec w kontenerze storage.conf i katalog musza byc pod TA SAMA sciezka (inaczej: "database configuration mismatch")
       - name: bootc-image-builder (to samo polecenie co LegendaryOS-Builder)
         run: |
           set -euo pipefail
           mkdir -p out
           sudo podman run --rm --privileged --pull=newer \
+            -v /etc/containers/storage.conf:/etc/containers/storage.conf:ro \
+            -v /mnt/containers/storage:/mnt/containers/storage \
             -v /mnt/containers/storage:/var/lib/containers/storage \
             -v "$PWD/out":/output \
             quay.io/centos-bootc/bootc-image-builder:latest \
