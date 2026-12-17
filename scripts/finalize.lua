@@ -38,12 +38,17 @@ L.main(function(args)
     version = sys.version, release = sys.release, codename = sys.codename, build = BUILD_ID,
   })
   local function v(s) return '"' .. tostring(s):gsub('(["\\$`])', "\\%1") .. '"' end
+  -- Edycje bez srodowiska graficznego (for-servers: editions.<edycja>.branchless w config.yml) nie maja galezi:
+  -- jeden obraz, bez "classic"/"blue-environment" w os-release.
+  local branchless = ed.branchless == true or ed.branchless == "true"   -- zalezne od parsera YAML: bool albo napis
+  local pretty = branchless and ("%s %s (%s) - %s"):format(sys.name, sys.version, sys.codename, EDITION)
+                             or ("%s %s (%s) - %s, %s"):format(sys.name, sys.version, sys.codename, EDITION, BRANCH)
   local add = {
     "NAME=" .. v(sys.name),
-    "PRETTY_NAME=" .. v(("%s %s (%s) - %s, %s"):format(sys.name, sys.version, sys.codename, EDITION, BRANCH)),
+    "PRETTY_NAME=" .. v(pretty),
     "ID=" .. sys.id,
     "VARIANT=" .. v(EDITION),
-    "VARIANT_ID=" .. v(EDITION .. "-" .. BRANCH),
+    "VARIANT_ID=" .. v(branchless and EDITION or (EDITION .. "-" .. BRANCH)),
     "VERSION_CODENAME=" .. sys.codename,
     "HOME_URL=" .. v(sys.home_url),
     "BUILD_ID=" .. v(BUILD_ID),
@@ -53,7 +58,7 @@ L.main(function(args)
     "LEGENDARYOS_CODENAME=" .. v(sys.codename),
     "LEGENDARYOS_NUMBERING=" .. v(sys.numbering),
     "LEGENDARYOS_EDITION=" .. v(EDITION),
-    "LEGENDARYOS_BRANCH=" .. v(BRANCH),
+    "LEGENDARYOS_BRANCH=" .. v(branchless and "none" or BRANCH),
     "LEGENDARYOS_FEDORA_BASE=" .. v(fed_id),
   }
   if sys.id ~= "fedora" then
@@ -62,7 +67,7 @@ L.main(function(args)
   end
   for _, l in ipairs(add) do kept[#kept + 1] = l end
   L.fs.write(OSR, table.concat(kept, "\n") .. "\n")
-  log("os-release: %s %s (%s), %s/%s, baza Fedora %s", sys.name, sys.version, sys.release, EDITION, BRANCH, fed_id)
+  log("os-release: %s %s (%s), %s/%s, baza Fedora %s", sys.name, sys.version, sys.release, EDITION, branchless and "-" or BRANCH, fed_id)
 
   -- ------------------------------------------------------------------------- uslugi
   local function enable(...)
@@ -70,6 +75,7 @@ L.main(function(args)
     if not lib.try_run(cmd) then warn("nie udalo sie wlaczyc: %s", table.concat({ ... }, " ")) end
   end
   enable("legendaryos-firstboot.service")
+  enable("legendaryos-autologin.service")       -- autologin dla konta bez hasla z Anacondy (sam sie pomija bez SDDM)
   for _, unit in ipairs(ed.services.enable or {}) do enable(unit) end
   for _, unit in ipairs(ed.services.try_enable or {}) do
     lib.try_run({ "systemctl", "enable", unit }, { quiet = true })
