@@ -1,0 +1,15 @@
+# Konfiguracja instalatora Anaconda (ISO z bootc-image-builder: --type anaconda-iso / iso).
+# Montowana jako /config.toml do kontenera bootc-image-builder (workflowy i LegendaryOS-Builder robia to same).
+#
+# Dlaczego to jest potrzebne: bootc-image-builder wlacza w Anacondzie domyslnie tylko moduly Network, Payloads i Storage.
+# Bez modulu Users instalator nie ma ekranu "Tworzenie uzytkownika" (nazwa, haslo, administrator), a bez Localization
+# i Timezone - wyboru jezyka, klawiatury i strefy czasowej.
+#
+# Uwaga: nie dodawaj tu [customizations.installer.kickstart] - kickstart nie laczy sie z pozostalymi
+# ustawieniami instalatora (wtedy ten plik przestaje dzialac).
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Localization",
+  "org.fedoraproject.Anaconda.Modules.Timezone",
+  "org.fedoraproject.Anaconda.Modules.Users",
+]
