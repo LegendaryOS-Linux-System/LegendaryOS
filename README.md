@@ -64,7 +64,7 @@ Wszystkie skrypty są w Lua 5.5 i używają **std-legendaryos** (`L.run`, `L.fs`
 - **Galąź `blue-environment` dla desktopu** nie ma jeszcze listy pakietów (`packages/desktop-blue-environment.txt`) – build kończy się czytelnym błędem. Domyślnie budowana jest tylko `classic`.
 - **Telefon**: powstaje rootfs z Plasma Mobile (gdy jest w repo Fedory; inaczej Plasma Desktop). Warstwa startowa urządzenia (jądro, Halium/libhybris) nie jest częścią obrazu. Toolchain H# jest tylko x86_64, więc aplikacje H# (Files, Monitor) na arm64 są pomijane. Konto startowe `legendary` / `legendary` z wymuszoną zmianą hasła.
 - Nazwy pakietów KDE dla Fedory 45 nie były sprawdzane na żywym repo; brakujące pakiety wymagane zatrzymają build z nazwą, a opcjonalne (`?`) są pomijane.
-- `ID=legendaryos` w os-release (z `ID_LIKE=fedora`): jeśli bootc-image-builder nie rozpozna bazy, zostaw `ID=fedora` w `config.yml` (`system.id`). `VERSION`/`VERSION_ID` w os-release zostają Fedory (bootc-image-builder dobiera po nich definicję dystrybucji); wersja LegendaryOS jest w `LEGENDARYOS_VERSION`, `LEGENDARYOS_RELEASE`, `LEGENDARYOS_CODENAME`.
+- `ID=fedora` w os-release (`system.id` w `config.yml`) **musi tak zostać**: bootc-image-builder składa nazwę dystrybucji z `ID`-`VERSION_ID`, a przy `ID=legendaryos` kończył się błędem `requested repository not found: for distribution "legendaryos-45"`. Tożsamość LegendaryOS niosą `NAME`, `PRETTY_NAME`, `VARIANT_ID` i `LEGENDARYOS_*`. `VERSION`/`VERSION_ID` w os-release zostają Fedory (bootc-image-builder dobiera po nich definicję dystrybucji); wersja LegendaryOS jest w `LEGENDARYOS_VERSION`, `LEGENDARYOS_RELEASE`, `LEGENDARYOS_CODENAME`.
 
 ## Powłoka: zsh + Oh My Zsh (jak w HackerOS)
 
