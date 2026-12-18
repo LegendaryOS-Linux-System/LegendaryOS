@@ -26,7 +26,7 @@ glibc-all-langpacks
 google-noto-sans-fonts
 openssh-server
 chrony
-# powloka mobilna - gdy plasma-mobile nie ma w repo, skrypt wraca do plasma-desktop (patrz install-packages.sh)
+# powloka mobilna - gdy plasma-mobile nie ma w repo, skrypt wraca do plasma-desktop (patrz install-packages.lua; tylko galaz classic)
 ?plasma-mobile
 ?plasma-settings
 ?plasma-dialer
