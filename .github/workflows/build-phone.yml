@@ -1,6 +1,8 @@
 name: Build phone
 
-# LegendaryOS for-phones (arm64, KDE Plasma Mobile + PxDE) -> ghcr.io/<wlasciciel>/legendaryos-for-phones:<galaz>
+# LegendaryOS for-phones (arm64) -> ghcr.io/<wlasciciel>/legendaryos-for-phones:<galaz>
+#   classic = KDE Plasma Mobile + PxDE     blue = Blue Environment (interfejs dotykowy "phones")
+# Telefon ma TYLKO dwie galezie: classic i blue (cosmic jest tylko na desktopy).
 # To zwykly rootfs (Containerfile.phone), a nie bootc. Opcjonalnie powstaje z niego system.img (GSI) jak w LegendaryOS-Builder.
 # Domyslnie build idzie na natywnym runnerze arm64 (ubuntu-24.04-arm, darmowy dla publicznych repozytoriow).
 # Prywatne repo bez runnerow arm64: ustaw zmienna repozytorium PHONE_RUNNER=ubuntu-24.04 - wtedy uzyty zostanie qemu (wolniej).
@@ -32,7 +34,7 @@ on:
       branch:
         description: Galaz
         type: choice
-        options: [classic, blue-environment]
+        options: [classic, blue, all]
         default: classic
       fedora_version:
         description: Wersja Fedory
@@ -64,7 +66,7 @@ jobs:
     name: Plan
     runs-on: ubuntu-24.04
     outputs:
-      branch: ${{ steps.p.outputs.branch }}
+      branches: ${{ steps.p.outputs.branches }}
       fedora: ${{ steps.p.outputs.fedora }}
       push: ${{ steps.p.outputs.push }}
       registry: ${{ steps.p.outputs.registry }}
@@ -78,24 +80,33 @@ jobs:
           REGISTRY_VAR: ${{ vars.LEGENDARYOS_REGISTRY }}
         run: |
           set -euo pipefail
+          case "${IN_BRANCH:-classic}" in
+            all)  branches='["classic","blue"]' ;;
+            blue) branches='["blue"]' ;;
+            *)    branches='["classic"]' ;;
+          esac
           push=true
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "$IN_PUSH" = false ]; }; then push=false; fi
           owner="${GITHUB_REPOSITORY_OWNER,,}"
           {
-            echo "branch=${IN_BRANCH:-classic}"
+            echo "branches=$branches"
             echo "fedora=${IN_FEDORA:-45}"
             echo "push=$push"
             echo "registry=${REGISTRY_VAR:-ghcr.io/$owner}"
           } >> "$GITHUB_OUTPUT"
 
   image:
-    name: Obraz arm64 (${{ needs.plan.outputs.branch }})
+    name: Obraz arm64 (${{ matrix.branch }})
     needs: plan
     runs-on: ${{ vars.PHONE_RUNNER || 'ubuntu-24.04-arm' }}
     timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
     env:
       IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-phones
-      BRANCH: ${{ needs.plan.outputs.branch }}
+      BRANCH: ${{ matrix.branch }}
       FEDORA: ${{ needs.plan.outputs.fedora }}
     steps:
       - uses: actions/checkout@v4
@@ -160,14 +171,18 @@ jobs:
           done
 
   gsi:
-    name: GSI (system.img + vbmeta.img)
+    name: GSI (${{ matrix.branch }})
     needs: [plan, image]
     if: ${{ !cancelled() && needs.image.result == 'success' && inputs.build_gsi && needs.plan.outputs.push == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: ${{ fromJSON(needs.plan.outputs.branches) }}
     env:
       IMAGE: ${{ needs.plan.outputs.registry }}/legendaryos-for-phones
-      BRANCH: ${{ needs.plan.outputs.branch }}
+      BRANCH: ${{ matrix.branch }}
       SIZE_GB: ${{ inputs.gsi_size_gb }}
     steps:
       - uses: actions/checkout@v4
@@ -203,7 +218,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: legendaryos-for-phones-${{ needs.plan.outputs.branch }}-gsi
+          name: legendaryos-for-phones-${{ matrix.branch }}-gsi
           path: out/
           retention-days: 7
           if-no-files-found: error
