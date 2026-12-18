@@ -25,8 +25,10 @@ ARG ALLOW_COMPONENT_FAILURE=0
 # zmiana tej wartosci (np. data/sha) uniewaznia cache warstwy i wymusza ponowne pobranie komponentow z GitHuba
 ARG COMPONENTS_REV=0
 COPY branding/ /src/branding/
+# zaleznosci budowy tylko dla komponentow tej edycji/galezi (np. Node.js + WebKitGTK dla Blue Environment)
+RUN lua5.5 /src/scripts/ensure-lua55.lua /out \
+    && lua5.5 /src/scripts/install-build-deps.lua "${EDITION}" "${BRANCH}"
 RUN echo "components rev: ${COMPONENTS_REV}" \
-    && lua5.5 /src/scripts/ensure-lua55.lua /out \
     && lua5.5 /src/scripts/build-components.lua "${EDITION}" "${BRANCH}" /out \
     && lua5.5 /src/scripts/build-hackeros-tools.lua /out
 
