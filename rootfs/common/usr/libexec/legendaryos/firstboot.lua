@@ -158,11 +158,20 @@ if cfg.ssh ~= nil then step("ssh", function()
   return true
 end) end
 
+-- sesja graficzna galezi (zapisuje ja finalize.lua): plasma = classic, blue-environment = blue; domyslnie plasma
+local function session_name()
+  local f = io.open(ROOT .. "/usr/share/legendaryos/session", "r")
+  if not f then return "plasma" end
+  local name = (f:read("l") or ""):match("^%s*([%w._-]+)%s*$")
+  f:close()
+  return name or "plasma"
+end
+
 if cfg.autologin and cfg.user then step("autologin", function()
   local has_sddm = DRY or os.execute("test -d /usr/share/sddm") == true
-  if not has_sddm then log("brak SDDM (edycja bez srodowiska graficznego) - pomijam autologin"); return true end
+  if not has_sddm then log("brak SDDM (serwer albo galaz cosmic z cosmic-greeter) - pomijam autologin"); return true end
   local ok = write_file("/etc/sddm.conf.d/20-legendaryos-autologin.conf",
-    "[Autologin]\nUser=" .. cfg.user .. "\nSession=plasma\nRelogin=false\n", "644")
+    "[Autologin]\nUser=" .. cfg.user .. "\nSession=" .. session_name() .. "\nRelogin=false\n", "644")
   restorecon("/etc/sddm.conf.d")
   return ok
 end) end
