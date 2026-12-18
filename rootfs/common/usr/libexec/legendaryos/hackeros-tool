@@ -1,0 +1,52 @@
+#!/bin/sh
+# Uruchamia narzedzie HackerOS z obrazu /usr/share/HackerOS/hackeros-tools.squashfs.
+#   hackeros-tool <binarka> [argumenty...]
+# Kolejnosc dostepu do obrazu:
+#   1. /run/hackeros/tools - systemd .automount montuje przy pierwszym uzyciu (bez roota i hasla)
+#   2. root bez automountu: mount -o loop
+#   3. zwykly uzytkownik bez systemd (np. kontener): rozpakowanie do ~/.cache/hackeros-tools
+IMG=/usr/share/HackerOS/hackeros-tools.squashfs
+MNT=/run/hackeros/tools
+ID_FILE=/usr/libexec/legendaryos/hackeros-tools.id
+
+name="$1"
+[ -n "$name" ] || { echo "uzycie: hackeros-tool <narzedzie> [argumenty]" >&2; exit 2; }
+shift
+die() { echo "$name: $*" >&2; exit 126; }
+
+[ -r "$IMG" ] || die "brak obrazu $IMG"
+
+ready() { [ -x "$1/bin/$name" ]; }
+
+root="$MNT"
+if ! ready "$root"; then
+    if [ "$(id -u)" = 0 ]; then
+        mkdir -p "$MNT" 2>/dev/null && mount -t squashfs -o loop,ro,nosuid,nodev "$IMG" "$MNT" 2>/dev/null
+    fi
+    if ! ready "$root"; then
+        id="$(cat "$ID_FILE" 2>/dev/null)"
+        cache="${XDG_CACHE_HOME:-$HOME/.cache}/hackeros-tools"
+        root="$cache/${id:-default}"
+        if ! ready "$root"; then
+            command -v unsquashfs >/dev/null 2>&1 || die "nie moge zamontowac $IMG i brak unsquashfs"
+            mkdir -p "$cache" || die "nie moge utworzyc $cache"
+            tmp="$(mktemp -d "$cache/.tmp.XXXXXX")" || die "brak miejsca na rozpakowanie"
+            unsquashfs -q -n -f -d "$tmp" "$IMG" >/dev/null || { rm -rf "$tmp"; die "rozpakowanie $IMG nie powiodlo sie"; }
+            rm -rf "$root"
+            mv "$tmp" "$root" 2>/dev/null || rm -rf "$tmp"
+            ready "$root" || die "narzedzia nie ma w obrazie $IMG"
+        fi
+    fi
+fi
+
+arch="$(cat "$root/ARCH" 2>/dev/null)"
+if [ -n "$arch" ] && [ "$arch" != "$(uname -m)" ]; then
+    die "to narzedzie jest wydawane tylko dla $arch, a ten system to $(uname -m)"
+fi
+
+# biblioteka standardowa H# w wersji zgodnej z h# z obrazu (wlasne ustawienie uzytkownika ma pierwszenstwo)
+if [ -z "${HSHARP_STD_DIR:-}" ] && [ -d "$root/lib/H#/std" ]; then
+    export HSHARP_STD_DIR="$root/lib/H#/std"
+fi
+
+exec "$root/bin/$name" "$@"
