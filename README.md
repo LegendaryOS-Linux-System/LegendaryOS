@@ -88,3 +88,15 @@ z GitHuba podczas budowy (`scripts/install-zsh.lua`) do `/etc/skel/.oh-my-zsh`.
 `bash` nie jest powłoką użytkownika (brak `~/.bash*` i `bash-completion`), ale pakiet zostaje w systemie jako `/bin/sh` —
 bez niego nie działają `rpm`, `dnf`, `systemd` ani `dracut`. Motyw p10k używa ikon Nerd Font (`POWERLEVEL9K_MODE=nerdfont-complete`),
 więc terminal powinien mieć ustawioną czcionkę Nerd Font (np. MesloLGS NF).
+
+## Narzędzia HackerOS (for-desktops i for-servers)
+
+`/usr/share/HackerOS/hackeros-tools.squashfs` zawiera: `h#`/`hsharp` (z biblioteką `std`), `bit`, `hackerc`, `bytes`,
+`hedit`, `ngt`, `hco`, `getit`. W `/usr/bin` są tylko wrappery; obraz montuje się sam przy pierwszym użyciu
+(`run-hackeros-tools.automount`, odmontowanie po 10 min bezczynności). Bez systemd (kontener) wrapper rozpakowuje
+obraz do `~/.cache/hackeros-tools`.
+
+Wersje pochodzą z `packages/manifest.hk` w repozytorium HackerOS (`bytes`, `hco`: z plików projektów, gdy brak ich
+w manifeście) i są pobierane w czasie budowy. Zainstalowane wersje: `cat /run/hackeros/tools/VERSIONS`.
+Lista narzędzi: `config.yml` → `hackeros_tools`. Narzędzia są w edycjach `for-desktops` i `for-servers`; edycja `for-phones` nie ma
+`/usr/share/HackerOS` (finalize.lua usuwa wspólne pliki).
