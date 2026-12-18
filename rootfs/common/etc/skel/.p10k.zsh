@@ -1,5 +1,13 @@
 # LegendaryOS - ~/.zshrc (zsh + Oh My Zsh + powerlevel10k, jak w HackerOS)
 
+# motd (LegendaryOS motd): wypisuje tekst, wiec musi byc PRZED instant promptem p10k (inaczej p10k ostrzega o wyjsciu
+# konsoli). Raz na powloke interaktywna: MOTD_SHOWN jest ustawiane tez przez /etc/profile.d/motd.sh (powloki logowania).
+# `motd disable` / ~/.hushlogin wylacza; `motd set-lang pl` zmienia jezyk.
+if [[ -o interactive && -z "$MOTD_SHOWN" && -x /usr/bin/motd ]]; then
+  /usr/bin/motd --login
+  export MOTD_SHOWN=1
+fi
+
 # Instant prompt powerlevel10k - musi byc na samej gorze. Wszystko, co cos wypisuje albo pyta, musialoby byc WYZEJ.
 if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
@@ -44,5 +52,3 @@ export PATH="$HOME/.local/bin:$PATH"
 
 # prompt: zmieniasz przez `p10k configure` albo edytujac ~/.p10k.zsh
 [[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh
-
-[[ -x /usr/libexec/legendaryos/motd ]] && /usr/libexec/legendaryos/motd
