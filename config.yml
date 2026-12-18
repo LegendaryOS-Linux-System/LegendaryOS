@@ -6,31 +6,64 @@ system:
   id: fedora                        # ID w os-release
   version: "2026.12"                  # VERSION_ID
   release: beta                  # nazwa wydania: preview | beta | stable | lts
-  codename: Genesis                 # VERSION_CODENAME  (TODO: wpisz wlasna nazwe kodowa)
   numbering: semver                 # schemat numeracji: semver (MAJOR.MINOR.PATCH) | calver (YYYY.MM.PATCH)
-  version_format: "{version}+{build}"   # pelna wersja; {version} {release} {codename} {build}
+  version_format: "{version}+{build}"   # pelna wersja; {version} {release} {build}
   home_url: https://github.com/LegendaryOS-Linux-System
   fedora_base: 45                   # domyslna wersja Fedory (ARG FEDORA_VERSION w Containerfile)
   default_branch: classic
 
-# Galezie obrazu: classic = KDE Plasma + PxDE
-branches: [classic, blue, cosmic]
+# ----------------------------------------------------------------------------- galezie (srodowisko graficzne)
+# Galaz = wybor srodowiska graficznego; wlasciwosci galezi (menedzer logowania, sesja) czyta finalize.lua.
+#   classic  KDE Plasma + PxDE                 desktopy i telefony
+#   blue     Blue Environment (z HackerOS)     desktopy i telefony
+#   cosmic   COSMIC (System76)                 tylko desktopy
+# Ktora edycja ma ktore galezie: editions.<edycja>.branches (serwer: branchless). Stara nazwa galezi "blue-environment"
+# to dzis "blue" - tagi obrazow nazywaja sie juz tylko :classic / :blue / :cosmic.
+branches:
+  classic:
+    title: KDE Plasma + PxDE
+    display_manager: sddm
+    session: plasma                 # nazwa pliku sesji (wayland-sessions/<session>.desktop) uzywana przez autologin
+  blue:
+    title: Blue Environment
+    display_manager: sddm
+    session: blue-environment
+  cosmic:
+    title: COSMIC
+    display_manager: cosmic-greeter
+    session: cosmic
 
 # ----------------------------------------------------------------------------- edycje
 editions:
   for-desktops:
     image: legendaryos-desktops
+    branches: [classic, blue, cosmic]
     package_lists: [common, "desktop-{branch}"]    # packages/<lista>.txt
+    install_wezterm: true                          # terminal LegendaryOS = WezTerm z Copr (cosmic ma wlasny cosmic-term)
     services:
       enable: [NetworkManager.service, firewalld.service, chronyd.service, sddm.service]
       try_enable: [bluetooth.service]              # bez bledu, gdy uslugi nie ma
       default_target: graphical.target
     require_commands: [wezterm]
-    require_paths: [/usr/share/plasma/look-and-feel/org.legendaryos.pxde]
-    warn_paths: [/usr/share/sddm/themes/PxDE]
+    # by_branch: nadpisuje wartosci edycji dla jednej galezi (tabele sie scalaja, listy sa PODMIENIANE)
+    by_branch:
+      classic:
+        require_paths: [/usr/share/plasma/look-and-feel/org.legendaryos.pxde]
+        warn_paths: [/usr/share/sddm/themes/PxDE]
+      blue:
+        require_commands: [wezterm, blue-environment]
+        require_paths: [/usr/share/wayland-sessions/blue-environment.desktop, /etc/xdg/Blue-Environment/config.hk]
+        warn_paths: [/usr/bin/labwc]
+      cosmic:
+        install_wezterm: false
+        services:
+          enable: [NetworkManager.service, firewalld.service, chronyd.service, cosmic-greeter.service]
+        require_commands: []
+        require_packages: [cosmic-session, cosmic-greeter, cosmic-comp, cosmic-term, cosmic-files, cosmic-settings]
+        warn_paths: [/usr/share/wayland-sessions/cosmic.desktop]
   for-servers:
     image: legendaryos-servers
-    branchless: true                               # serwer nie ma srodowiska graficznego: jeden obraz, bez galezi classic/blue-environment
+    branchless: true                               # serwer nie ma srodowiska graficznego: jeden obraz, bez galezi classic/blue/cosmic
     package_lists: [common, server]
     services:
       enable: [NetworkManager.service, firewalld.service, chronyd.service, sshd.service]
@@ -38,6 +71,7 @@ editions:
       default_target: multi-user.target
   for-phones:
     image: legendaryos-phones
+    branches: [classic, blue]                      # telefon: tylko classic i blue (bez cosmic)
     package_lists: ["phone-{branch}"]
     extra_exclude: [kernel, kernel-core, kernel-modules, kernel-modules-core, kernel-modules-extra]
     services:
@@ -50,6 +84,13 @@ editions:
       password: legendary
       groups: wheel
       shell: /bin/zsh
+    by_branch:
+      classic:
+        phone_fallback_shell: true                 # bez plasma-mobile w repo: plasma-desktop jako powloka zastepcza
+      blue:
+        phone_fallback_shell: false                # Blue Environment ma wlasny interfejs dotykowy (phones UI)
+        require_paths: [/usr/share/wayland-sessions/blue-environment.desktop]
+        require_commands: [blue-environment]
 
 # ----------------------------------------------------------------------------- pakiety
 packages:
@@ -114,6 +155,11 @@ hackeros_tools:
 # mode          required (blad budowy przerywa) | optional (pomijany, gdy pusty/niegotowy)
 # handler       auto (wykryj po plikach repo) | std | pxde | terminal | legendary
 # default_apps  domyslne aplikacje systemu (MIME -> plik .desktop), ustawiane po udanej budowie
+#               (opcjonalne pole branches: ["classic", ...] ogranicza wpis do wybranych galezi)
+# build_deps    pakiety RPM potrzebne TYLKO do zbudowania komponentu (etap "components", nie trafiaja do obrazu);
+#               nazwy pakietow albo pkgconfig(...) - instaluje je scripts/install-build-deps.lua
+# build_deps_optional  jak wyzej, ale brak pakietu nie przerywa budowy
+# ui            tylko Blue-Environment: wariant interfejsu per edycja (default | phones | tv)
 components:
   - name: std-legendaryos
     title: std-legendaryos
@@ -140,6 +186,25 @@ components:
     mode: required
     handler: pxde
 
+  # Blue Environment (HackerOS) - powloka graficzna galezi "blue": Tauri + Svelte, dziala na labwc/sway/wayfire.
+  # Desktop buduje wariant domyslny, telefon wariant dotykowy (phones UI). Instalacja: handlers.blue w build-component.lua.
+  - name: Blue-Environment
+    title: Blue Environment
+    version: "0.9.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/HackerOS-Linux-System/Blue-Environment.git
+    ref: ""
+    binary: blue-environment
+    editions: [for-desktops, for-phones]
+    branches: [blue]
+    mode: required
+    handler: blue
+    ui: { for-desktops: default, for-phones: phones }
+    compositor: labwc               # backend z config.hk Blue Environment: labwc | sway | wayfire | hackeros-comp
+    build_deps: [nodejs, npm, git, make, "pkgconfig(webkit2gtk-4.1)", "pkgconfig(gtk+-3.0)", "pkgconfig(librsvg-2.0)", "pkgconfig(openssl)", "pkgconfig(libudev)"]
+    build_deps_optional: ["pkgconfig(ayatana-appindicator3-0.1)", "pkgconfig(appindicator3-0.1)", libxdo-devel, patchelf, file]
+
   - name: LegendaryOS-Terminal
     title: LegendaryOS Terminal
     version: "0.0.0"                # TODO
@@ -149,7 +214,7 @@ components:
     ref: ""
     binary: ""
     editions: [for-desktops]
-    branches: "*"
+    branches: [classic, blue]       # cosmic uzywa wlasnego cosmic-term (nie instalujemy tam WezTerm)
     mode: required
     handler: terminal
 
@@ -179,7 +244,7 @@ components:
     mode: optional
     handler: auto
     default_apps:
-      - { mime: inode/directory, desktop: legendaryos-files.desktop }
+      - { mime: inode/directory, desktop: legendaryos-files.desktop, branches: [classic, blue] }
 
   - name: LegendaryOS-Monitor
     title: LegendaryOS Monitor
@@ -207,7 +272,7 @@ components:
     mode: optional
     handler: auto
     default_apps:
-      - { mime: text/plain, desktop: legendaryos-editor.desktop }
+      - { mime: text/plain, desktop: legendaryos-editor.desktop, branches: [classic, blue] }
 
   - name: LegendaryOS-Installer
     title: LegendaryOS Installer
@@ -247,3 +312,18 @@ components:
     branches: "*"
     mode: optional
     handler: auto
+
+  # motd - wiadomosc dnia (H#, binarka statyczna + wiadomosci w Markdown, 8 jezykow). Hak logowania: /etc/profile.d/motd.sh
+  # (i fish); w zsh (domyslna powloka) wywoluje go ~/.zshrc z rootfs/common/etc/skel. H# tylko x86_64 -> na arm64 pomijany.
+  - name: motd
+    title: LegendaryOS motd
+    version: "1.0.0"
+    release: preview
+    numbering: semver
+    url: https://github.com/LegendaryOS-Linux-System/motd.git
+    ref: ""
+    binary: motd
+    editions: [for-desktops, for-servers, for-phones]
+    branches: "*"
+    mode: optional
+    handler: motd
