@@ -18,8 +18,10 @@ ARG BRANCH=classic
 ARG ALLOW_COMPONENT_FAILURE=1
 ARG COMPONENTS_REV=0
 COPY branding/ /src/branding/
+# zaleznosci budowy tylko dla komponentow tej galezi (np. Node.js + WebKitGTK dla Blue Environment)
+RUN lua5.5 /src/scripts/ensure-lua55.lua /out \
+    && lua5.5 /src/scripts/install-build-deps.lua for-phones "${BRANCH}"
 RUN echo "components rev: ${COMPONENTS_REV}" \
-    && lua5.5 /src/scripts/ensure-lua55.lua /out \
     && lua5.5 /src/scripts/build-components.lua for-phones "${BRANCH}" /out
 
 FROM quay.io/fedora/fedora:${FEDORA_VERSION}
