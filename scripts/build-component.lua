@@ -2,7 +2,8 @@
 -- Buduje/instaluje jeden komponent LegendaryOS do DESTDIR. Parametry komponentu (adres, ref, binarka,
 -- wersja, domyslne aplikacje...) pochodza z config.yml.
 --
---   build-component.lua <nazwa-komponentu> <DESTDIR>
+--   build-component.lua <nazwa-komponentu> <DESTDIR> [<edycja> <galaz>]
+--   (edycja i galaz wybieraja m.in. wariant interfejsu Blue Environment i domyslne aplikacje danej galezi)
 --
 -- Kody wyjscia: 0 = zainstalowano, 10 = repozytorium puste / nic do zbudowania (pominiete), inne = blad.
 -- Zmienne: WORKDIR (domyslnie /tmp/legendaryos-src), LEGENDARYOS_CONFIG.
@@ -14,9 +15,9 @@ local L, log, warn, die = lib.L, lib.log, lib.warn, lib.die
 local EMPTY = 10
 
 L.main(function(args)
-  local NAME, DEST = args[1], args[2]
+  local NAME, DEST, EDITION, BRANCH = args[1], args[2], args[3] or "", args[4] or ""
   if not NAME or not DEST then
-    die("uzycie: build-component.lua <nazwa> <DESTDIR>")
+    die("uzycie: build-component.lua <nazwa> <DESTDIR> [<edycja> <galaz>]")
   end
   local cfg = lib.config()
   local comp
@@ -106,6 +107,11 @@ L.main(function(args)
       lib.install(desktop, DEST .. "/usr/share/applications/" .. BIN .. ".desktop", "644")
     end
     log("[%s] zainstalowano /usr/bin/%s", NAME, BIN)
+  end
+
+  -- Czy wpis (default_apps) dotyczy tej galezi: bez pola branches - wszystkie; bez podanej galezi - wszystkie.
+  local function for_branch(spec)
+    return BRANCH == "" or spec == nil or lib.matches(spec, BRANCH)
   end
 
   -- Domyslna aplikacja dla typu MIME (KDE czyta oba pliki).
@@ -209,6 +215,68 @@ L.main(function(args)
     if not run_repo_installer() then die("[%s] brak install.sh/install.lua", NAME) end
   end
 
+  -- motd (H#): binarka statyczna z `h# compile`; instalacje (binarka, wiadomosci w 8 jezykach, motd.conf, haki
+  -- /etc/profile.d/motd.sh i fish) robi scripts/install.lua z repozytorium motd (DESTDIR + PREFIX=/usr).
+  function handlers.motd()
+    if ARCH ~= "x86_64" then
+      warn("[%s] toolchain H# jest wydawany tylko dla x86_64 (tu: %s) - pomijam", NAME, ARCH)
+      return EMPTY
+    end
+    local hs = lib.have("hsharp") and "hsharp" or (lib.have("h#") and "h#" or nil)
+    if not hs then die("[%s] brak h# (hsharp) - toolchain H# nie jest zainstalowany", NAME) end
+    if not L.fs.is_file("src/main.h#") or not L.fs.is_file("scripts/install.lua") then
+      warn("[%s] repozytorium bez src/main.h# lub scripts/install.lua - pomijam", NAME)
+      return EMPTY
+    end
+    L.fs.mkdir_p("dist")
+    log("[%s] h# compile --release", NAME)
+    -- bezposrednio h# (to samo robi scripts/build.lua), zeby nie zalezec od interpretera Lua w repozytorium
+    if not lib.try_run({ hs, "compile", "src/main.h#", "--release", "-o", "dist/motd" }) then
+      die("[%s] h# compile nie powiodl sie", NAME)
+    end
+    if not L.fs.is_file("dist/motd") then die("[%s] h# nie zostawil dist/motd", NAME) end
+    log("[%s] scripts/install.lua (DESTDIR)", NAME)
+    L.run({ "lua5.5", "scripts/install.lua" }, { env = { DESTDIR = DEST, PREFIX = "/usr" } })
+    if not L.fs.is_file(DEST .. "/usr/bin/motd") then die("[%s] install.lua nie zainstalowal /usr/bin/motd", NAME) end
+  end
+
+  -- Blue Environment (HackerOS): Tauri 2 + Svelte. Wariant interfejsu wybiera pole ui w config.yml
+  -- (desktop: default -> `npm run build:tauri`, telefon: phones -> `npm run build:tauri:phones`).
+  -- Poza binarka instalujemy sesje Wayland dla SDDM i domyslny config.hk (kompozytor z pola compositor).
+  function handlers.blue()
+    local ui = type(comp.ui) == "table" and comp.ui[EDITION] or "default"
+    if not lib.have("npm") or not lib.have("cargo") then
+      die("[%s] brak npm / cargo - sprawdz build_deps komponentu w config.yml (install-build-deps.lua)", NAME)
+    end
+    local script = (ui == "default") and "build:tauri" or ("build:tauri:" .. ui)
+    local pkg = L.fs.is_file("package.json") and L.fs.read("package.json") or ""
+    if not pkg:find('"' .. script .. '"', 1, true) then
+      die("[%s] package.json nie ma skryptu '%s' (wariant interfejsu: %s)", NAME, script, ui)
+    end
+    log("[%s] npm %s (interfejs: %s)", NAME, L.fs.is_file("package-lock.json") and "ci" or "install", ui)
+    L.run({ "npm", L.fs.is_file("package-lock.json") and "ci" or "install" })
+    log("[%s] npm run %s -- --no-bundle", NAME, script)
+    L.run({ "npm", "run", script, "--", "--no-bundle" })     -- bez pakietow deb/rpm/AppImage: potrzebna tylko binarka
+    local out
+    for _, cand in ipairs({ "src-tauri/target/release/" .. BIN, "target/release/" .. BIN }) do
+      if L.fs.is_file(cand) then out = cand; break end
+    end
+    if not out then die("[%s] tauri build nie zostawil binarki %s (src-tauri/target/release, target/release)", NAME, BIN) end
+    install_binary(out)
+
+    local session = "[Desktop Entry]\nName=Blue Environment\nComment=Blue Environment (HackerOS) - powloka graficzna Wayland\n"
+      .. "Exec=/usr/bin/" .. BIN .. "\nTryExec=/usr/bin/" .. BIN .. "\nType=Application\nDesktopNames=Blue\n"
+    lib.write(DEST .. "/usr/share/wayland-sessions/blue-environment.desktop", session, "644")
+
+    -- Domyslna konfiguracja (uzytkownik nadpisuje ja w ~/.config/Blue-Environment/config.hk).
+    -- Bez HackerOS-Comp (domyslny backend Blue) kompozytorem jest wlroots: labwc / sway / wayfire.
+    local comp_name = comp.compositor or "labwc"
+    local hk = "! LegendaryOS: domyslna konfiguracja Blue Environment\n! Uzytkownik nadpisuje ja w ~/.config/Blue-Environment/config.hk\n"
+      .. "[backend]\n-> compositor => " .. comp_name .. "\n-> generate_" .. comp_name .. "_config => true\n"
+    lib.write(DEST .. "/etc/xdg/Blue-Environment/config.hk", hk, "644")
+    log("[%s] sesja Wayland + /etc/xdg/Blue-Environment/config.hk (kompozytor: %s)", NAME, comp_name)
+  end
+
   local function has_hsharp_content()
     local st = L.fs.try_stat("Bit.hk")
     if not st or st.size < 20 then return false end
@@ -289,7 +357,9 @@ L.main(function(args)
 
   -- domyslne aplikacje systemu (tylko gdy dany komponent faktycznie sie zbudowal)
   for _, app in ipairs(comp.default_apps or {}) do
-    default_app(app.mime, app.desktop)
+    if for_branch(app.branches) then
+      default_app(app.mime, app.desktop)
+    end
   end
   record()
   return 0
