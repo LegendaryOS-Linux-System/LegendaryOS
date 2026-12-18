@@ -9,7 +9,11 @@
 #     jezyk, klawiature, strefe czasowa, uzytkownika i haslo (bootc-image-builder sam dopisuje tylko ostreecontainer);
 #  2) moduly Users, Localization i Timezone - bez nich Anaconda nie ma tych ekranow (domyslnie wlaczone sa tylko
 #     Network, Payloads i Storage).
-# Konto tworzysz w instalatorze; odznaczenie "Wymagaj hasla do tego konta" = autologowanie (legendaryos-autologin.service).
+# LOGOWANIE W SDDM wybierasz na ekranie "Tworzenie uzytkownika" (spoke Users):
+#   "Wymagaj hasla do tego konta" ZAZNACZONE   -> SDDM pyta o haslo,
+#   "Wymagaj hasla do tego konta" ODZNACZONE   -> konto bez hasla = autologowanie (legendaryos-autologin.service).
+# Wlasnego ekranu w Anacondzie dodac sie nie da: bootc-image-builder pozwala tylko na kickstart i wlaczanie modulow,
+# a ekran wymagalby dodatku (addon) w obrazie instalatora. Pozniej zmienisz wybor: legendaryos-login ask|auto|status.
 [customizations.installer.kickstart]
 contents = """
 network --bootproto=dhcp --device=link --activate --onboot=on
