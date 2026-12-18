@@ -8,7 +8,8 @@
 -- Dziala raz (przy pierwszym starcie po instalacji). Pomija sie, gdy:
 --   * jest juz konfiguracja autologinu albo skrypt byl uruchomiony (znacznik autologin.done),
 --   * LegendaryOS Installer zostawil firstboot.lua (wtedy autologin ustawia legendaryos-firstboot),
---   * nie ma SDDM (edycja serwerowa).
+--   * nie ma SDDM (edycja serwerowa albo galaz cosmic - cosmic-greeter ma wlasny mechanizm, tu go nie ruszamy).
+-- Sesja: /usr/share/legendaryos/session (zapisuje finalize.lua: plasma dla classic, blue-environment dla blue).
 -- Zmienne do testow:  LEGENDARY_ROOT=katalog  LEGENDARY_DRY_RUN=1
 
 local ROOT = os.getenv("LEGENDARY_ROOT") or ""
@@ -24,7 +25,16 @@ local PENDING = ROOT .. "/var/lib/legendaryos/firstboot.lua"
 if exists(DONE) then log("juz wykonane"); os.exit(0) end
 if exists(PENDING) then log("firstboot.lua czeka na wykonanie - autologin ustawi legendaryos-firstboot"); os.exit(0) end
 if not exists(ROOT .. "/usr/share/sddm/themes") and not exists(ROOT .. "/usr/bin/sddm") then
-  log("brak SDDM (edycja bez srodowiska graficznego) - nic do zrobienia"); os.exit(0)
+  log("brak SDDM (serwer albo galaz cosmic z cosmic-greeter) - nic do zrobienia"); os.exit(0)
+end
+
+-- nazwa sesji graficznej galezi (wayland-sessions/<nazwa>.desktop); domyslnie plasma (obrazy sprzed galezi blue)
+local function read_session()
+  local f = io.open(ROOT .. "/usr/share/legendaryos/session", "r")
+  if not f then return "plasma" end
+  local name = (f:read("l") or ""):match("^%s*([%w._-]+)%s*$")
+  f:close()
+  return name or "plasma"
 end
 
 local function mark_done()
@@ -63,7 +73,7 @@ if not candidate then
   mark_done(); os.exit(0)
 end
 
-local content = "[Autologin]\nUser=" .. candidate .. "\nSession=plasma\nRelogin=false\n"
+local content = "[Autologin]\nUser=" .. candidate .. "\nSession=" .. read_session() .. "\nRelogin=false\n"
 if DRY then
   log("[dry-run] zapis %s:\n%s", CONF, content)
 else
