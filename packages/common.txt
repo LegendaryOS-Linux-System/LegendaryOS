@@ -1,4 +1,7 @@
 zsh
+# narzedzia HackerOS (/usr/share/HackerOS): unsquashfs, biblioteki wymagane przez hco
+squashfs-tools
+libseccomp
 util-linux-user
 curl
 git
