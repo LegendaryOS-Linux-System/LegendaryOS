@@ -133,18 +133,72 @@ function M.config(path)
   return cfg
 end
 
---- Edycja z config.yml albo blad ze wskazaniem dostepnych.
-function M.edition(cfg, name)
+--- Bool z YAML bywa napisem (zalezne od parsera): true / "true" => true; nil => default.
+function M.truthy(v, default)
+  if v == nil then return default == true end
+  return v == true or v == "true"
+end
+
+local function is_list(t)
+  return type(t) == "table" and (next(t) == nil or t[1] ~= nil)
+end
+
+--- Scala tabele: tabele (mapy) sa scalane rekurencyjnie, listy i wartosci proste PODMIENIANE (takze pusta lista []).
+local function merge(base, over)
+  local out = {}
+  for k, v in pairs(base) do out[k] = v end
+  for k, v in pairs(over) do
+    if type(v) == "table" and type(out[k]) == "table" and not is_list(v) and not is_list(out[k]) then
+      out[k] = merge(out[k], v)
+    else
+      out[k] = v
+    end
+  end
+  return out
+end
+
+local function sorted_keys(t)
+  local names = {}
+  for n in pairs(t) do names[#names + 1] = n end
+  table.sort(names)
+  return names
+end
+
+--- Czy edycja jest bez galezi (editions.<edycja>.branchless w config.yml; zalezne od parsera YAML: bool albo napis).
+function M.branchless(ed)
+  return ed.branchless == true or ed.branchless == "true"
+end
+
+--- Edycja z config.yml albo blad ze wskazaniem dostepnych. Z podana galezia:
+---   * sprawdza, czy edycja ja ma (editions.<edycja>.branches; telefon nie ma np. cosmic),
+---   * zwraca edycje z nalozonymi wartosciami z by_branch.<galaz> (inna tabela - config.yml zostaje nietkniety).
+function M.edition(cfg, name, branch)
   local e = cfg.editions[name]
   if not e then
-    local names = {}
-    for n in pairs(cfg.editions) do
-      names[#names + 1] = n
-    end
-    table.sort(names)
-    M.die("nieznana edycja: %s (dostepne: %s)", tostring(name), table.concat(names, ", "))
+    M.die("nieznana edycja: %s (dostepne: %s)", tostring(name), table.concat(sorted_keys(cfg.editions), ", "))
   end
-  return e
+  if branch == nil or M.branchless(e) then
+    return e
+  end
+  if type(e.branches) == "table" and not M.matches(e.branches, branch) then
+    local hint = branch == "blue-environment" and " - dawna nazwa 'blue-environment' to dzis 'blue'" or ""
+    M.die("galaz '%s' nie jest dostepna dla edycji '%s' (dostepne: %s)%s", tostring(branch), name, table.concat(e.branches, ", "), hint)
+  end
+  if type(cfg.branches) == "table" and cfg.branches[branch] == nil then
+    M.die("galaz '%s' nie jest zadeklarowana w config.yml (sekcja branches)", tostring(branch))
+  end
+  local merged = merge(e, {})
+  merged.by_branch = nil
+  local over = type(e.by_branch) == "table" and e.by_branch[branch] or nil
+  if over then
+    merged = merge(merged, over)
+  end
+  return merged
+end
+
+--- Wlasciwosci galezi (title, display_manager, session) z config.yml (sekcja branches) albo pusta tabela.
+function M.branch_info(cfg, branch)
+  return type(cfg.branches) == "table" and cfg.branches[branch] or {}
 end
 
 --- Czy wartosc ("*" albo lista) obejmuje element.
