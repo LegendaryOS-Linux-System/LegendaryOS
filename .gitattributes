@@ -9,3 +9,7 @@
 *.yml linguist-detectable=true
 *.yml linguist-documentation=false
 *.yml linguist-language=YAML
+
+Containerfile.phone linguist-detectable=true
+Containerfile.phone linguist-documentation=false
+Containerfile.phone linguist-language=Containerfile
