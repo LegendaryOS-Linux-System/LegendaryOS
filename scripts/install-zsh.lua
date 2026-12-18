@@ -32,6 +32,13 @@ L.main(function()
   clone("https://github.com/zsh-users/zsh-syntax-highlighting.git", CUSTOM .. "/plugins/zsh-syntax-highlighting")
   log("Oh My Zsh + powerlevel10k + wtyczki -> %s", OMZ)
 
+  -- gitstatusd (szybki status git w prompcie) pobieramy teraz do katalogu motywu - inaczej powerlevel10k
+  -- sciaga go przy pierwszym otwarciu terminala kazdego uzytkownika (a bez sieci robi to w kolko).
+  local gs = CUSTOM .. "/themes/powerlevel10k/gitstatus"
+  if not lib.try_run({ "sh", gs .. "/install", "-f" }, { env = { GITSTATUS_CACHE_DIR = gs .. "/usrbin" } }) then
+    warn("nie udalo sie pobrac gitstatusd - powerlevel10k sprobuje przy pierwszym uruchomieniu")
+  end
+
   -- domyslna powloka nowych kont (useradd, instalator, firstboot) = zsh
   local f = "/etc/default/useradd"
   local txt = L.fs.is_file(f) and L.fs.read(f) or ""
