@@ -4,7 +4,7 @@ ARG FEDORA_VERSION=45
 # Kompilatory i H#/bit/hackerc - TYLKO do budowy, do obrazu koncowego nie trafiaja.
 FROM quay.io/fedora/fedora:${FEDORA_VERSION} AS toolchain
 RUN dnf -y install git curl ca-certificates findutils diffutils tar xz which make gcc gcc-c++ clang \
-        rust cargo pkgconf-pkg-config openssl-devel lua \
+        rust cargo pkgconf-pkg-config openssl-devel lua squashfs-tools \
     && dnf clean all
 ARG ZZC_URL=
 ARG ZSI_URL=
@@ -27,7 +27,8 @@ ARG COMPONENTS_REV=0
 COPY branding/ /src/branding/
 RUN echo "components rev: ${COMPONENTS_REV}" \
     && lua5.5 /src/scripts/ensure-lua55.lua /out \
-    && lua5.5 /src/scripts/build-components.lua "${EDITION}" "${BRANCH}" /out
+    && lua5.5 /src/scripts/build-components.lua "${EDITION}" "${BRANCH}" /out \
+    && lua5.5 /src/scripts/build-hackeros-tools.lua /out
 
 # ============================================================================ 3. obraz koncowy
 FROM quay.io/fedora/fedora-bootc:${FEDORA_VERSION}
