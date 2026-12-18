@@ -1,0 +1,19 @@
+#!/bin/sh
+# Jednorazowo (przy pierwszym logowaniu konta do Plasmy) naklada motyw PxDE razem z ukladem panelu.
+# Domyslne ustawienia systemowe robi finalize.lua; to jest dla kont, ktore juz maja panel z motywem Fedory.
+# Nie nadpisuje motywu wybranego swiadomie przez uzytkownika (innego niz Fedora / Breeze).
+LNF=org.legendaryos.pxde
+[ -d "/usr/share/plasma/look-and-feel/$LNF" ] || exit 0
+grep -q '^VARIANT_ID=.*for-desktops' /usr/lib/os-release 2>/dev/null || exit 0
+command -v plasma-apply-lookandfeel >/dev/null 2>&1 || exit 0
+
+mark="${XDG_CONFIG_HOME:-$HOME/.config}/legendaryos/pxde-applied"
+[ -e "$mark" ] && exit 0
+
+current="$(kreadconfig6 --file kdeglobals --group KDE --key LookAndFeelPackage 2>/dev/null)"
+case "$current" in
+    ""|"$LNF"|org.fedoraproject.*|org.kde.breeze*)
+        plasma-apply-lookandfeel --apply "$LNF" --resetLayout || exit 1    # bez znacznika: sprobuje ponownie
+        ;;
+esac
+mkdir -p "${mark%/*}" && : > "$mark"
