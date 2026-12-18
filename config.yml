@@ -5,7 +5,7 @@ system:
   # Tozsamosc LegendaryOS niosa NAME, PRETTY_NAME, VARIANT_ID i LEGENDARYOS_* w os-release.
   id: fedora                        # ID w os-release
   version: "2026.12"                  # VERSION_ID
-  release: preview                  # nazwa wydania: preview | beta | stable | lts
+  release: beta                  # nazwa wydania: preview | beta | stable | lts
   codename: Genesis                 # VERSION_CODENAME  (TODO: wpisz wlasna nazwe kodowa)
   numbering: semver                 # schemat numeracji: semver (MAJOR.MINOR.PATCH) | calver (YYYY.MM.PATCH)
   version_format: "{version}+{build}"   # pelna wersja; {version} {release} {codename} {build}
@@ -80,6 +80,26 @@ toolchain:
     repo: H-Sharp
     dir: std
     target: "/usr/lib/HackerOS/H#/std"
+
+# ----------------------------------------------------------------------------- narzedzia HackerOS (kazda edycja)
+# Binarki trafiaja do /usr/share/HackerOS/hackeros-tools.squashfs, w /usr/bin sa tylko wrappery.
+#   name          nazwa binarki w obrazie (i domyslnie nazwa pliku w wydaniu)
+#   repo          repozytorium w toolchain.hackeros_org
+#   manifest_key  nazwa w manifest.hk (stad wersja)
+#   version_url   skad wersja, gdy w manifest.hk jej nie ma
+#   commands      nazwy wrapperow w /usr/bin (domyslnie [name])
+hackeros_tools:
+  manifest_url: https://raw.githubusercontent.com/HackerOS-Linux-System/HackerOS/main/packages/manifest.hk
+  tools:
+    - { name: hsharp,  repo: H-Sharp,      manifest_key: "H#", commands: ["h#", "hsharp"] }
+    - { name: bit,     repo: bit,          manifest_key: bit }
+    - { name: hackerc, repo: HackerScript, manifest_key: HackerScript }
+    - { name: bytes,   repo: bytes,        manifest_key: bytes, version_url: "https://raw.githubusercontent.com/HackerOS-Linux-System/bytes/main/Bytes.hk" }
+    - { name: hedit,   repo: hedit,        manifest_key: hedit }
+    - { name: ngt,     repo: ngt,          manifest_key: ngt }
+    - { name: hco,     repo: HackerOS-Containers, manifest_key: hco, version_url: "https://raw.githubusercontent.com/HackerOS-Linux-System/HackerOS-Containers/main/Bit.hk" }
+    - { name: getit,   repo: getit,        manifest_key: getit }
+  hsharp_std: { tool: hsharp, repo: H-Sharp, dir: std }
 
 # ----------------------------------------------------------------------------- komponenty
 # name          nazwa repozytorium (klucz w components.d)
