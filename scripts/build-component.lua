@@ -191,6 +191,11 @@ L.main(function(args)
     if not run_repo_installer("--system") then
       die("[%s] brak install.sh/install.lua w repozytorium terminala", NAME)
     end
+    -- Wpis z repozytorium terminala ma `wezterm start --cwd %U`: z menu %U jest puste i wezterm konczy sie bledem
+    -- "a value is required for '--cwd'". Podmieniamy go na wlasny, z launcherem obslugujacym brak argumentu.
+    lib.install(ROOT .. "/branding/bin/legendaryos-terminal", DEST .. "/usr/bin/legendaryos-terminal", "755")
+    lib.install(ROOT .. "/branding/applications/legendaryos-terminal.desktop",
+      DEST .. "/usr/share/applications/legendaryos-terminal.desktop", "644")
     default_app("x-scheme-handler/terminal", "legendaryos-terminal.desktop")
   end
 
