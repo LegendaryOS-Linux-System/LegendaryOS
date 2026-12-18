@@ -2,8 +2,8 @@ name: Build server
 
 # LegendaryOS for-servers (Fedora atomic / bootc, bez srodowiska graficznego) -> ghcr.io/<wlasciciel>/legendaryos-for-servers:latest
 # Zawartosc: std-legendaryos (Lua 5.5), legendary (CLI), LegendaryOS Builder, cockpit/podman/firewalld.
-# Serwer nie ma srodowiska graficznego, wiec nie ma galezi classic / blue-environment: powstaje JEDEN obraz
-# (tagi: latest, YYYYMMDD, <sha>). Tagi classic i blue-environment to tylko aliasy tego samego obrazu (bez drugiej budowy),
+# Serwer nie ma srodowiska graficznego, wiec nie ma galezi classic / blue / cosmic: powstaje JEDEN obraz
+# (tagi: latest, YYYYMMDD, <sha>). Tagi classic, blue, cosmic (i dawny blue-environment) to tylko aliasy tego samego obrazu (bez drugiej budowy),
 # zostawione dla starszych wersji Instalatora; usun je ustawiajac COMPAT_TAGS na pusty napis.
 # Reczne uruchomienie (Actions -> Build server -> Run workflow) pozwala dodatkowo zrobic ISO / QCOW2 / RAW / AMI...
 
@@ -65,7 +65,7 @@ env:
   EDITION: for-servers
   IMAGE_NAME: legendaryos-for-servers
   BRANCH: none                                  # serwer nie ma galezi (config.yml: editions.for-servers.branchless)
-  COMPAT_TAGS: "classic blue-environment"       # aliasy tego samego obrazu dla starszego Instalatora; pusty = bez aliasow
+  COMPAT_TAGS: "classic blue cosmic blue-environment"   # aliasy tego samego obrazu dla starszego Instalatora; pusty = bez aliasow
 
 jobs:
   plan:
