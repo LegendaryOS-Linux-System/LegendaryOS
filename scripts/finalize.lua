@@ -69,12 +69,75 @@ L.main(function(args)
   L.fs.write(OSR, table.concat(kept, "\n") .. "\n")
   log("os-release: %s %s (%s), %s/%s, baza Fedora %s", sys.name, sys.version, sys.release, EDITION, branchless and "-" or BRANCH, fed_id)
 
+  -- ------------------------------------------------------------------------- domyslny motyw Plasmy (PxDE)
+  -- Plasma NIE czyta /etc/xdg/kdedefaults (tam instaluje sie PxDE): startplasma generuje ~/.config/kdedefaults
+  -- z motywu wskazanego przez [KDE] LookAndFeelPackage w kdeglobals. Fedora wskazuje tam wlasny motyw
+  -- (/usr/share/kde-settings/.../kdeglobals, przed /etc/xdg), wiec ustawiamy PxDE w obu miejscach.
+  local LNF = "org.legendaryos.pxde"
+  if L.fs.is_dir("/usr/share/plasma/look-and-feel/" .. LNF) then
+    local function ini_set(path, group, key, value)
+      local lines = L.fs.is_file(path) and L.fs.read_lines(path) or {}
+      local out, inside, done = {}, false, false
+      for _, line in ipairs(lines) do
+        local g = line:match("^%[(.*)%]%s*$")
+        if g then
+          if inside and not done then out[#out + 1] = key .. "=" .. value; done = true end
+          inside = (g == group)
+        end
+        local k = line:match("^([^=%[]+)")
+        if inside and not g and k and L.text.trim(k) == key then
+          if not done then out[#out + 1] = key .. "=" .. value; done = true end
+        else
+          out[#out + 1] = line
+        end
+      end
+      if not done then
+        if not inside then out[#out + 1] = "[" .. group .. "]" end
+        out[#out + 1] = key .. "=" .. value
+      end
+      lib.write(path, table.concat(out, "\n") .. "\n", "644")
+    end
+
+    local targets = { "/etc/xdg/kdeglobals" }
+    if L.fs.is_dir("/usr/share/kde-settings") then
+      local found = L.capture({ "find", "-L", "/usr/share/kde-settings", "-name", "kdeglobals", "-type", "f" }, { check = false })
+      for p in tostring(found):gmatch("[^\n]+") do targets[#targets + 1] = p end
+    end
+    for _, p in ipairs(targets) do
+      ini_set(p, "KDE", "LookAndFeelPackage", LNF)
+      if lib.have("wezterm") then
+        ini_set(p, "General", "TerminalApplication", "legendaryos-terminal")
+        ini_set(p, "General", "TerminalService", "legendaryos-terminal.desktop")
+      end
+      log("PxDE jako domyslny motyw: %s", p)
+    end
+  end
+
+  -- bity wykonywalne gina np. przy wgrywaniu plikow przez strone GitHuba - ustawiamy je jawnie
+  for _, f in ipairs({ "/usr/libexec/legendaryos/hackeros-tool", "/usr/libexec/legendaryos/apply-pxde",
+                       "/usr/bin/legendaryos-login" }) do
+    if L.fs.is_file(f) then L.fs.chmod(f, "755") end
+  end
+
+  -- Telefony nie maja narzedzi HackerOS (/usr/share/HackerOS): rootfs/common jest wspolny, wiec sprzatamy tu.
+  local with_tools = EDITION ~= "for-phones"
+  if not with_tools then
+    for _, f in ipairs({ "/usr/libexec/legendaryos/hackeros-tool",
+                         "/usr/lib/systemd/system/run-hackeros-tools.mount",
+                         "/usr/lib/systemd/system/run-hackeros-tools.automount" }) do
+      L.fs.rm_f(f)
+    end
+    L.fs.rm_rf("/usr/share/HackerOS")
+    L.fs.rm_rf("/usr/lib/HackerOS")
+  end
+
   -- ------------------------------------------------------------------------- uslugi
   local function enable(...)
     local cmd = { "systemctl", "enable", ... }
     if not lib.try_run(cmd) then warn("nie udalo sie wlaczyc: %s", table.concat({ ... }, " ")) end
   end
   enable("legendaryos-firstboot.service")
+  if with_tools then enable("run-hackeros-tools.automount") end   -- narzedzia HackerOS (desktop, serwer)
   enable("legendaryos-autologin.service")       -- autologin dla konta bez hasla z Anacondy (sam sie pomija bez SDDM)
   for _, unit in ipairs(ed.services.enable or {}) do enable(unit) end
   for _, unit in ipairs(ed.services.try_enable or {}) do
@@ -110,6 +173,10 @@ L.main(function(args)
     if not L.fs.exists(p) then warn("brak %s", p) end
   end
   if not lib.have("lua5.5") then die("brak lua5.5 w obrazie") end
+  if EDITION ~= "for-phones" and not L.fs.is_file("/usr/share/HackerOS/hackeros-tools.squashfs") then
+    die("brak obrazu narzedzi HackerOS w /usr/share/HackerOS")
+  end
+  if EDITION == "for-phones" and L.fs.exists("/usr/share/HackerOS") then die("telefon nie moze miec /usr/share/HackerOS") end
   log("std-legendaryos %s laduje sie pod %s", L._VERSION, _VERSION)
   for _, p in ipairs({ "dolphin", "konsole" }) do
     if lib.rpm_installed(p) then warn("w obrazie jest %s (powinien byc zastapiony przez aplikacje LegendaryOS)", p) end
