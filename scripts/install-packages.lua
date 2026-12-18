@@ -1,6 +1,7 @@
 #!/usr/bin/env lua5.5
--- Instaluje pakiety RPM dla edycji/galezi z packages/*.txt. Listy, wykluczenia i powloka zastepcza: config.yml.
---   install-packages.lua <for-desktops|for-servers|for-phones> <classic|blue-environment>
+-- Instaluje pakiety RPM dla edycji/galezi z packages/*.txt. Listy, wykluczenia i powloka zastepcza: config.yml
+-- (wartosci edycji nadpisuje editions.<edycja>.by_branch.<galaz>). Linia "@grupa" = grupa dnf (np. @cosmic-desktop-environment).
+--   install-packages.lua <for-desktops|for-servers|for-phones> <classic|blue|cosmic|none>
 local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
 package.path = HERE .. "/?.lua;" .. package.path
 local lib = require("lib")
@@ -10,7 +11,7 @@ L.main(function(args)
   local EDITION, BRANCH = args[1], args[2]
   if not (EDITION and BRANCH) then die("uzycie: install-packages.lua <edycja> <galaz>") end
   local cfg = lib.config()
-  local ed = lib.edition(cfg, EDITION)
+  local ed = lib.edition(cfg, EDITION, BRANCH)
   local pkgdir = lib.ROOT .. "/packages"
 
   local req, opt = {}, {}
@@ -46,14 +47,16 @@ L.main(function(args)
     dnf_install(opt, true)
   end
 
-  -- Telefon: bez plasma-mobile uzywamy zwyklego Plasma Desktop, zeby obraz mial jakas powloke.
-  if EDITION == "for-phones" and not lib.rpm_installed("plasma-mobile") then
+  -- Telefon (galaz classic): bez plasma-mobile uzywamy zwyklego Plasma Desktop, zeby obraz mial jakas powloke.
+  -- Galaz blue ma wlasny interfejs dotykowy Blue Environment i powloki KDE nie potrzebuje (phone_fallback_shell: false).
+  if EDITION == "for-phones" and lib.truthy(ed.phone_fallback_shell, true) and not lib.rpm_installed("plasma-mobile") then
     warn("plasma-mobile nie ma w repozytoriach - instaluje plasma-desktop jako powloke zastepcza")
     dnf_install(cfg.packages.phone_fallback_shell, false)
   end
 
   -- Obraz desktopowy: terminal to WezTerm (z Copr), konfiguracja przychodzi z LegendaryOS-Terminal.
-  if EDITION == "for-desktops" then
+  -- Galaz cosmic go nie instaluje (install_wezterm: false) - ma wlasny cosmic-term.
+  if EDITION == "for-desktops" and lib.truthy(ed.install_wezterm, true) then
     L.run({ arg[-1] or "lua5.5", HERE .. "/install-wezterm.lua" })
   end
 
