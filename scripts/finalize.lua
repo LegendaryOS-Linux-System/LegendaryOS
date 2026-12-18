@@ -1,6 +1,7 @@
 #!/usr/bin/env lua5.5
 -- Koncowa konfiguracja obrazu: tozsamosc systemu, uslugi, cache'e, kontrole, sprzatanie.
--- Nazwa, wersja, wydanie, numeracja i uslugi pochodza z config.yml.
+-- Nazwa, wersja, wydanie, numeracja i uslugi pochodza z config.yml; wartosci edycji nadpisuje by_branch.<galaz>
+-- (classic / blue / cosmic maja inne uslugi i kontrole), a menedzer logowania i sesja - sekcja branches.
 --   finalize.lua <edycja> <galaz>        (BUILD_ID z ENV, opcjonalnie)
 local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
 package.path = HERE .. "/?.lua;" .. package.path
@@ -12,7 +13,7 @@ L.main(function(args)
   if not (EDITION and BRANCH) then die("uzycie: finalize.lua <edycja> <galaz>") end
   local BUILD_ID = L.env.get("BUILD_ID", "local")
   local cfg = lib.config()
-  local sys, ed = cfg.system, lib.edition(cfg, EDITION)
+  local sys, ed = cfg.system, lib.edition(cfg, EDITION, BRANCH)
 
   -- ------------------------------------------------------------------------- tozsamosc
   -- bootc-image-builder sklada nazwe dystrybucji z ID + VERSION_ID (np. "fedora-45") i szuka jej w swoich definicjach.
@@ -35,30 +36,30 @@ L.main(function(args)
   end
 
   local full = lib.fmt(sys.version_format or "{version}+{build}", {
-    version = sys.version, release = sys.release, codename = sys.codename, build = BUILD_ID,
+    version = sys.version, release = sys.release, build = BUILD_ID,
   })
   local function v(s) return '"' .. tostring(s):gsub('(["\\$`])', "\\%1") .. '"' end
   -- Edycje bez srodowiska graficznego (for-servers: editions.<edycja>.branchless w config.yml) nie maja galezi:
-  -- jeden obraz, bez "classic"/"blue-environment" w os-release.
-  local branchless = ed.branchless == true or ed.branchless == "true"   -- zalezne od parsera YAML: bool albo napis
-  local pretty = branchless and ("%s %s (%s) - %s"):format(sys.name, sys.version, sys.codename, EDITION)
-                             or ("%s %s (%s) - %s, %s"):format(sys.name, sys.version, sys.codename, EDITION, BRANCH)
+  -- jeden obraz, bez galezi (classic / blue / cosmic) w os-release.
+  local branchless = lib.branchless(ed)
+  local binfo = branchless and {} or lib.branch_info(cfg, BRANCH)
+  local pretty = branchless and ("%s %s - %s"):format(sys.name, sys.version, EDITION)
+                             or ("%s %s - %s, %s"):format(sys.name, sys.version, EDITION, BRANCH)
   local add = {
     "NAME=" .. v(sys.name),
     "PRETTY_NAME=" .. v(pretty),
     "ID=" .. sys.id,
     "VARIANT=" .. v(EDITION),
     "VARIANT_ID=" .. v(branchless and EDITION or (EDITION .. "-" .. BRANCH)),
-    "VERSION_CODENAME=" .. sys.codename,
     "HOME_URL=" .. v(sys.home_url),
     "BUILD_ID=" .. v(BUILD_ID),
     "LEGENDARYOS_VERSION=" .. v(sys.version),
     "LEGENDARYOS_FULL_VERSION=" .. v(full),
     "LEGENDARYOS_RELEASE=" .. v(sys.release),
-    "LEGENDARYOS_CODENAME=" .. v(sys.codename),
     "LEGENDARYOS_NUMBERING=" .. v(sys.numbering),
     "LEGENDARYOS_EDITION=" .. v(EDITION),
     "LEGENDARYOS_BRANCH=" .. v(branchless and "none" or BRANCH),
+    "LEGENDARYOS_DESKTOP=" .. v(branchless and "none" or (binfo.title or BRANCH)),
     "LEGENDARYOS_FEDORA_BASE=" .. v(fed_id),
   }
   if sys.id ~= "fedora" then
@@ -113,9 +114,15 @@ L.main(function(args)
     end
   end
 
+  -- sesja graficzna galezi (dla autologin.lua / firstboot.lua: SDDM potrzebuje nazwy pliku sesji, nie tylko "plasma")
+  if not branchless and binfo.session then
+    lib.write("/usr/share/legendaryos/session", binfo.session .. "\n", "644")
+    log("sesja galezi %s: %s (menedzer logowania: %s)", BRANCH, binfo.session, tostring(binfo.display_manager))
+  end
+
   -- bity wykonywalne gina np. przy wgrywaniu plikow przez strone GitHuba - ustawiamy je jawnie
   for _, f in ipairs({ "/usr/libexec/legendaryos/hackeros-tool", "/usr/libexec/legendaryos/apply-pxde",
-                       "/usr/bin/legendaryos-login" }) do
+                       "/usr/libexec/legendaryos/motd", "/usr/bin/legendaryos-login" }) do
     if L.fs.is_file(f) then L.fs.chmod(f, "755") end
   end
 
@@ -165,6 +172,14 @@ L.main(function(args)
   -- ------------------------------------------------------------------------- kontrole: to ma byc w obrazie / tego ma nie byc
   for _, cmd in ipairs(ed.require_commands or {}) do
     if not lib.have(cmd) then die("brak %s w obrazie", cmd) end
+  end
+  -- pakiety wymagane w obrazie (np. cosmic: cosmic-session, cosmic-greeter...) i menedzer logowania galezi
+  for _, pkg in ipairs(ed.require_packages or {}) do
+    if not lib.rpm_installed(pkg) then die("brak pakietu %s w obrazie (edycja %s, galaz %s)", pkg, EDITION, BRANCH) end
+  end
+  if not branchless and binfo.display_manager and ed.services and ed.services.default_target == "graphical.target"
+     and not lib.rpm_installed(binfo.display_manager) then
+    die("brak menedzera logowania %s w obrazie (galaz %s)", binfo.display_manager, BRANCH)
   end
   for _, p in ipairs(ed.require_paths or {}) do
     if not L.fs.exists(p) then die("brak %s w obrazie (edycja %s, galaz %s)", p, EDITION, BRANCH) end
