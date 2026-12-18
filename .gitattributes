@@ -12,4 +12,4 @@
 
 Containerfile.phone linguist-detectable=true
 Containerfile.phone linguist-documentation=false
-Containerfile.phone linguist-language=Containerfile
+Containerfile.phone linguist-language=Dockerfile
