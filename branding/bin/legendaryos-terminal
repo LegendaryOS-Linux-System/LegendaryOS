@@ -1,0 +1,25 @@
+#!/bin/sh
+# LegendaryOS Terminal = WezTerm z konfiguracja z /etc/wezterm.
+#   legendaryos-terminal                    nowe okno
+#   legendaryos-terminal KATALOG|file://..  nowe okno w tym katalogu
+#   legendaryos-terminal -e polecenie ...   uruchom polecenie
+case "${1:-}" in
+    -e|--)
+        shift
+        [ $# -gt 0 ] && exec wezterm start --cwd "$PWD" -- "$@"
+        ;;
+esac
+
+dir="${1:-$PWD}"
+case "$dir" in
+    file://*)
+        dir="${dir#file://}"
+        dir="/${dir#*/}"
+        # %20 itp. -> znaki
+        dir="$(printf '%b' "$(printf '%s' "$dir" | sed 's/\\/\\\\/g; s/%\([0-9A-Fa-f][0-9A-Fa-f]\)/\\x\1/g')")"
+        ;;
+esac
+[ -d "$dir" ] || dir="$HOME"
+# uruchomione z menu dostaje katalog "/" - otwieramy w domowym
+[ -z "${1:-}" ] && [ "$dir" = / ] && dir="$HOME"
+exec wezterm start --cwd "$dir"
