@@ -1,6 +1,6 @@
 #!/usr/bin/env lua5.5
 -- Buduje wszystkie komponenty z config.yml dla danej edycji i galezi.
---   build-components.lua <for-desktops|for-servers|for-phones> <classic|blue-environment> <DESTDIR>
+--   build-components.lua <for-desktops|for-servers|for-phones> <classic|blue|cosmic|none> <DESTDIR>
 -- Zmienne: ALLOW_COMPONENT_FAILURE=1 (opcjonalny komponent z kodem, ktory sie nie buduje, jest pomijany).
 local HERE = arg[0]:match("^(.*)/[^/]*$") or "."
 package.path = HERE .. "/?.lua;" .. package.path
@@ -15,7 +15,7 @@ L.main(function(args)
     die("uzycie: build-components.lua <edycja> <galaz> <DESTDIR>")
   end
   local cfg = lib.config()
-  lib.edition(cfg, EDITION)
+  lib.edition(cfg, EDITION, BRANCH)      -- sprawdza tez, czy edycja ma taka galaz
   local allow = L.env.get("ALLOW_COMPONENT_FAILURE", "0") == "1"
 
   local share = DEST .. "/usr/share/legendaryos"
@@ -27,7 +27,7 @@ L.main(function(args)
   local interp = arg[-1] or "lua5.5"
   for _, c in ipairs(cfg.components) do
     if lib.matches(c.editions, EDITION) and lib.matches(c.branches, BRANCH) then
-      local r = L.run({ interp, HERE .. "/build-component.lua", c.name, DEST }, { check = false })
+      local r = L.run({ interp, HERE .. "/build-component.lua", c.name, DEST, EDITION, BRANCH }, { check = false })
       local optional = c.mode == "optional"
       if r.code == 0 then
         -- ok
