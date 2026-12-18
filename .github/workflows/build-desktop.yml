@@ -1,8 +1,10 @@
 name: Build desktop
 
 # LegendaryOS for-desktops (Fedora atomic / bootc) -> ghcr.io/<wlasciciel>/legendaryos-for-desktops:<galaz>
-#   classic           = KDE Plasma + PxDE (+ LegendaryOS Files/Monitor/Terminal/Editor/Installer/Media Writer/Builder, legendary, std-legendaryos)
-#   blue-environment  = wymaga najpierw packages/desktop-blue-environment.txt (patrz README)
+#   classic  = KDE Plasma + PxDE (+ LegendaryOS Files/Monitor/Terminal/Editor/Installer/Media Writer/Builder, legendary, std-legendaryos, motd)
+#   blue     = Blue Environment (HackerOS): powloka Tauri na labwc, SDDM; ta sama reszta aplikacji LegendaryOS
+#   cosmic   = COSMIC (System76) z Fedory, cosmic-greeter; wlasne cosmic-files / cosmic-term / cosmic-edit zamiast KDE/PxDE
+# Tagi obrazow: :classic, :blue, :cosmic (stara nazwa :blue-environment nie jest juz budowana).
 # Reczne uruchomienie (Actions -> Build desktop -> Run workflow) pozwala dodatkowo zrobic ISO / QCOW2 / RAW...
 
 on:
@@ -32,7 +34,7 @@ on:
       branch:
         description: Galaz
         type: choice
-        options: [classic, blue-environment, all]
+        options: [classic, blue, cosmic, all]
         default: classic
       fedora_version:
         description: Wersja Fedory (baza fedora-bootc)
@@ -88,9 +90,10 @@ jobs:
         run: |
           set -euo pipefail
           case "${IN_BRANCH:-classic}" in
-            all)              branches='["classic","blue-environment"]' ;;
-            blue-environment) branches='["blue-environment"]' ;;
-            *)                branches='["classic"]' ;;
+            all)    branches='["classic","blue","cosmic"]' ;;
+            blue)   branches='["blue"]' ;;
+            cosmic) branches='["cosmic"]' ;;
+            *)      branches='["classic"]' ;;
           esac
           push=true
           if [ "$EVENT" = pull_request ] || { [ "$EVENT" = workflow_dispatch ] && [ "$IN_PUSH" = false ]; }; then push=false; fi
