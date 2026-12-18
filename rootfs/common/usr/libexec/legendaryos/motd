@@ -1,0 +1,5 @@
+#!/bin/sh
+# Zgodnosc wsteczna: ~/.zshrc kont utworzonych wczesniej wola /usr/libexec/legendaryos/motd.
+# Prawdziwy motd (komponent "motd" z config.yml) jest w /usr/bin/motd; gdy go nie ma (np. telefon arm64), nic nie robi.
+[ -x /usr/bin/motd ] || exit 0
+exec /usr/bin/motd --login "$@"
