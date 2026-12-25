@@ -140,6 +140,7 @@ hackeros_tools:
     - { name: ngt,     repo: ngt,          manifest_key: ngt }
     - { name: hco,     repo: HackerOS-Containers, manifest_key: hco, version_url: "https://raw.githubusercontent.com/HackerOS-Linux-System/HackerOS-Containers/main/Bit.hk" }
     - { name: getit,   repo: getit,        manifest_key: getit }
+    - { name: hpm,     repo: HackerOS-Package-Manager, manifest_key: hpm }
   hsharp_std: { tool: hsharp, repo: H-Sharp, dir: std }
 
 # ----------------------------------------------------------------------------- komponenty
