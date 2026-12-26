@@ -7,6 +7,17 @@ Atomowy system oparty na Fedorze (bootc). Obrazy budują workflowy w `.github/wo
 | `build-desktop.yml` | `legendaryos-for-desktops:<galaz>` | **3 gałęzie** (patrz niżej): `classic`, `blue`, `cosmic`. Wspólnie: LegendaryOS Files / Monitor / Editor / Installer / Media Writer / Builder, `legendary`, **std-legendaryos** (Lua 5.5), **motd** |
 | `build-server.yml` | `legendaryos-for-servers:latest` | bez GUI: std-legendaryos, `legendary`, LegendaryOS Builder, motd, podman, cockpit. **Jeden obraz** — serwer nie ma gałęzi |
 | `build-phone.yml` | `legendaryos-for-phones:<galaz>` (arm64) | **2 gałęzie**: `classic` (Plasma Mobile + PxDE) i `blue` (Blue Environment, interfejs dotykowy); opcjonalnie `system.img` + `vbmeta.img` (GSI) |
+| `build-future.yml` | — | **for-future**: planowana, na razie placeholder (nic nie buduje) — patrz „Edycja For-future” |
+
+## Edycja For-future (planowana)
+`for-future` to zapowiedź nowej edycji. Jest zadeklarowana w `config.yml` (`status: planned`), ale **nie da się jej jeszcze zbudować** —
+skrypty budowy i LegendaryOS-Builder kończą się czytelnym komunikatem. Zawartość i przeznaczenie nie są jeszcze ustalone.
+
+Uruchomienie w przyszłości:
+1. `config.yml`: usuń `status: planned`, dodaj `services` i ewentualnie `branches` (wtedy usuń `branchless`), dopisz `for-future` do `editions` komponentów.
+2. `packages/future.txt`: uzupełnij listę pakietów.
+3. `.github/workflows/build-future.yml`: zastąp placeholder prawdziwym workflow.
+4. LegendaryOS-Builder: usuń `for-future` z `is_planned` w `src/images.h#`.
 
 ## Gałęzie (środowisko graficzne)
 
@@ -27,7 +38,7 @@ Obrazy lądują w `ghcr.io/<właściciel-repo>/…` (dla organizacji: `ghcr.io/l
 Containerfile            bootc: for-desktops / for-servers (ARG EDITION, BRANCH, FEDORA_VERSION)
 Containerfile.phone      rootfs arm64 dla telefonów (nie bootc)
 config.yml               nazwa, wersja, wydanie i numeracja systemu + lista komponentów (wersje, ref, edycje) + toolchain
-packages/                listy RPM: common, desktop-{classic,blue,cosmic}, phone-{classic,blue}, server (linia z "?" = opcjonalna, "@grupa" = grupa dnf)
+packages/                listy RPM: common, desktop-{classic,blue,cosmic}, phone-{classic,blue}, server, future (placeholder) (linia z "?" = opcjonalna, "@grupa" = grupa dnf)
 scripts/                 skrypty budowy w Lua 5.5 + std-legendaryos: bootstrap Lua, toolchain H#, zależności budowy, komponenty, pakiety, finalizacja
 rootfs/                  pliki systemowe: usługi pierwszego startu i autologowania, konfiguracja bootc
 installer/               anaconda.toml - konfiguracja instalatora Anaconda dla ISO (tworzenie użytkownika, język, strefa czasowa)
