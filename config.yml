@@ -69,6 +69,15 @@ editions:
       enable: [NetworkManager.service, firewalld.service, chronyd.service, sshd.service]
       try_enable: [cockpit.socket]
       default_target: multi-user.target
+  # PLACEHOLDER - edycja przyszlosciowa. Jest zadeklarowana, ale NIE da sie jej zbudowac (status: planned):
+  # kazdy skrypt budowy konczy sie czytelnym bledem (scripts/lib.lua -> M.edition).
+  # Aby ja uruchomic: usun "status: planned", uzupelnij packages/future.txt, dodaj services i (opcjonalnie) galezie,
+  # dopisz "for-future" do components.editions, zastap workflow build-future.yml prawdziwym i odblokuj edycje w LegendaryOS-Builder.
+  for-future:
+    image: legendaryos-future
+    status: planned
+    branchless: true
+    package_lists: [common, future]
   for-phones:
     image: legendaryos-phones
     branches: [classic, blue]                      # telefon: tylko classic i blue (bez cosmic)
@@ -140,7 +149,6 @@ hackeros_tools:
     - { name: ngt,     repo: ngt,          manifest_key: ngt }
     - { name: hco,     repo: HackerOS-Containers, manifest_key: hco, version_url: "https://raw.githubusercontent.com/HackerOS-Linux-System/HackerOS-Containers/main/Bit.hk" }
     - { name: getit,   repo: getit,        manifest_key: getit }
-    - { name: hpm,     repo: HackerOS-Package-Manager, manifest_key: hpm }
   hsharp_std: { tool: hsharp, repo: H-Sharp, dir: std }
 
 # ----------------------------------------------------------------------------- komponenty
