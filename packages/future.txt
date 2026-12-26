@@ -1,0 +1,2 @@
+# Pakiety edycji for-future (PLACEHOLDER - edycja planowana, jeszcze nie budowana).
+# Format jak w pozostalych listach: jedna nazwa RPM w linii, "?" = opcjonalna, "@grupa" = grupa dnf.
