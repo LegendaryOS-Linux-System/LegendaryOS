@@ -169,6 +169,11 @@ function M.branchless(ed)
   return ed.branchless == true or ed.branchless == "true"
 end
 
+--- Czy edycja to tylko zapowiedz (editions.<edycja>.status: planned) - nie da sie jej zbudowac.
+function M.planned(ed)
+  return ed.status == "planned"
+end
+
 --- Edycja z config.yml albo blad ze wskazaniem dostepnych. Z podana galezia:
 ---   * sprawdza, czy edycja ja ma (editions.<edycja>.branches; telefon nie ma np. cosmic),
 ---   * zwraca edycje z nalozonymi wartosciami z by_branch.<galaz> (inna tabela - config.yml zostaje nietkniety).
@@ -176,6 +181,9 @@ function M.edition(cfg, name, branch)
   local e = cfg.editions[name]
   if not e then
     M.die("nieznana edycja: %s (dostepne: %s)", tostring(name), table.concat(sorted_keys(cfg.editions), ", "))
+  end
+  if M.planned(e) then
+    M.die("edycja '%s' jest dopiero planowana (placeholder) - nie mozna jej jeszcze zbudowac", name)
   end
   if branch == nil or M.branchless(e) then
     return e
