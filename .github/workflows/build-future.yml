@@ -1,0 +1,20 @@
+name: Build future
+
+# LegendaryOS for-future - PLACEHOLDER. Edycja jest planowana: nic nie jest budowane ani wypychane do rejestru.
+# Uruchamiany tylko recznie. Gdy edycja powstanie, zastap ten plik prawdziwym workflow (wzor: build-server.yml).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  placeholder:
+    name: Placeholder
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Informacja
+        run: |
+          echo "::notice::LegendaryOS for-future jest planowana - na razie nie ma czego budowac."
+          echo "### for-future: planowana (placeholder)" >> "$GITHUB_STEP_SUMMARY"
